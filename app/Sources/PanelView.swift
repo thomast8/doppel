@@ -480,9 +480,11 @@ struct MenuContent: View {
     private func versionLine(_ app: InstanceApp) -> String {
         if store.checkingForUpdates { return "Checking for \(app.label) updates…" }
         guard let installed = store.installedVersions[app] else { return "\(app.label) updates not checked yet" }
-        return store.upToDateApps.contains(app) && store.updates[app] == nil
-            ? "\(app.label) \(installed.version) is up to date"
-            : "\(app.label) \(installed.display)"
+        guard store.upToDateApps.contains(app), store.updates[app] == nil else {
+            return "\(app.label) \(installed.display)"
+        }
+        if app == .claude { return "Claude \(installed.version) · No newer build found" }
+        return "\(app.label) \(installed.version) is up to date"
     }
 
     @ViewBuilder
@@ -540,6 +542,9 @@ struct MenuContent: View {
         case .ready:
             return "Running instances close, update together and reopen. Save unfinished chats first, and choose Quit if an app asks."
         case .available:
+            if update.claudeDownloadURL != nil {
+                return "Download from Anthropic and replace Claude in Applications. Then click Check now in Doppel to rebuild your instances."
+            }
             if update.app == .claude {
                 return "Open Claude and choose Check for Updates in its app menu. After updating, click Check now in Doppel to rebuild your instances."
             }
@@ -554,7 +559,7 @@ struct MenuContent: View {
     static func bannerButtonTitle(_ update: VendorUpdate) -> String {
         switch update.state {
         case .ready: return "Restart and Update"
-        case .available: return update.app == .claude ? "Open Claude" : "Download"
+        case .available: return update.app == .claude && update.claudeDownloadURL == nil ? "Open Claude" : "Download"
         case .staleInstances: return "Rebuild"
         }
     }

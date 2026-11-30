@@ -75,15 +75,36 @@ SHORT="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$PRIMARY/Conte
 PRIMARY_STAMP="$(app_stamp "$PRIMARY")"
 /bin/mkdir -p "$APPS"
 export DOPPEL_CLAUDE_UPDATE_URL="file://$SCRATCH/claude-release.json"
-print -r -- "{\"currentRelease\":\"$NEWER\"}" > "$SCRATCH/claude-release.json"
+release_url() {
+    print -r -- "https://downloads.claude.ai/releases/darwin/universal/$1/Claude-0000000000000000000000000000000000000000.zip"
+}
+write_manifest() {
+    local version="$1" url="${2:-$(release_url "$1")}"
+    printf '{"currentRelease":"%s","releases":[{"version":"%s","updateTo":{"url":"%s"}}]}\n' \
+        "$version" "$version" "$url" > "$SCRATCH/claude-release.json"
+}
+write_manifest "$NEWER"
 ROW="$(claude update check --porcelain)"
 check "a newer release is offered before Claude updates itself" \
     "$(field "$ROW" 1)/$(field "$ROW" 2)/$(field "$ROW" 4)" "available/$BUILD/$NEWER"
+check "the offer carries the exact public archive" "$(field "$ROW" 6)" "$(release_url "$NEWER")"
+LATEST_URL="$(release_url "$NEWER" | /usr/bin/sed "s@/releases/@/releases-latest/@")"
+write_manifest "$NEWER" "$LATEST_URL"
+ROW="$(claude update check --porcelain --latest)"
+check "Latest offers the archive from its own channel" "$(field "$ROW" 1)/$(field "$ROW" 6)" "available/$LATEST_URL"
+ROW="$(claude update check --porcelain)"
+check "the default channel rejects an early-release archive" "$(field "$ROW" 1)" "unchecked"
+write_manifest "$NEWER" "$(release_url "$OLDER")"
+ROW="$(claude update check --porcelain)"
+check "an archive for a different build is rejected" "$(field "$ROW" 1)" "unchecked"
+write_manifest "$OLDER"
+ROW="$(claude update check --porcelain)"
+check "a newer local build gets no downgrade offer" "$(field "$ROW" 1)" "current"
 print -r -- '{}' > "$SCRATCH/claude-release.json"
 ROW="$(claude update check --porcelain)"
 check "an unreadable feed preserves the installed version" \
     "$(field "$ROW" 1)/$(field "$ROW" 2)" "unchecked/$BUILD"
-print -r -- "{\"currentRelease\":\"$BUILD\"}" > "$SCRATCH/claude-release.json"
+write_manifest "$BUILD"
 
 print -r -- "Doppel Claude update"
 print -r -- "  cli:     $CLI"
@@ -124,7 +145,7 @@ check "and counts only the instance that is behind" "$(field "$ROW" 7)" "1"
 print -r -- '{}' > "$SCRATCH/claude-release.json"
 ROW="$(claude update check --porcelain)"
 check "a feed failure still offers to rebuild the outdated clone" "$(field "$ROW" 1)/$(field "$ROW" 7)" "stale-instances/1"
-print -r -- "{\"currentRelease\":\"$BUILD\"}" > "$SCRATCH/claude-release.json"
+write_manifest "$BUILD"
 HUMAN="$(claude update check)"
 [[ "$HUMAN" == "Claude $SHORT"*"1 managed instance(s) were built from an older version"*"doppel --app claude update apply"* ]] \
     && pass "and says so in the readable form" \
