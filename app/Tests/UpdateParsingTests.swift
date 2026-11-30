@@ -150,6 +150,9 @@ final class UpdateParsingTests: XCTestCase {
         expect(claudeDownload?.claudeDownloadURL?.absoluteString == archive
                && claudeDownload.map(MenuContent.bannerButtonTitle) == "Download",
                "a public release offer opens the exact Claude archive")
+        let latestDownload = claudeDownloadRow.replacingOccurrences(of: "/releases/", with: "/releases-latest/")
+        expect(VendorUpdate.parse(latestDownload, app: .claude)?.claudeDownloadURL?.path.hasPrefix("/releases-latest/") == true,
+               "a Latest channel offer opens its own archive")
         let untrustedDownload = claudeDownloadRow.replacingOccurrences(of: "downloads.claude.ai", with: "example.invalid")
         expect(VendorUpdate.parse(untrustedDownload, app: .claude)?.claudeDownloadURL == nil,
                "an untrusted URL must never open as a Claude download")

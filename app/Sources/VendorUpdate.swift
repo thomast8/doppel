@@ -51,9 +51,15 @@ struct VendorUpdate: Equatable {
         case .available, .ready:
             guard (app == .chatgpt || state == .available),
                   isBuild(feedBuild, newerThan: currentBuild) else { return nil }
-            let downloadPrefix = "https://downloads.claude.ai/releases/darwin/universal/\(feedBuild)/Claude-"
-            let downloadURL = app == .claude && fields[5].hasPrefix(downloadPrefix)
-                && fields[5].hasSuffix(".zip") ? URL(string: String(fields[5])) : nil
+            let archive = String(fields[5])
+            let downloadPath = "/darwin/universal/\(feedBuild)/Claude-"
+            let trustedArchive = ["releases", "releases-latest"].contains { directory in
+                let prefix = "https://downloads.claude.ai/\(directory)\(downloadPath)"
+                let filename = String(archive.dropFirst(prefix.count))
+                return archive.hasPrefix(prefix)
+                    && filename.range(of: #"^[0-9a-f]{40}\.zip$"#, options: .regularExpression) != nil
+            }
+            let downloadURL = app == .claude && trustedArchive ? URL(string: archive) : nil
             return VendorUpdate(
                 app: app,
                 state: state,

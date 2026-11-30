@@ -483,7 +483,7 @@ struct MenuContent: View {
         guard store.upToDateApps.contains(app), store.updates[app] == nil else {
             return "\(app.label) \(installed.display)"
         }
-        if app == .claude { return "Claude \(installed.version) · No newer public download" }
+        if app == .claude { return "Claude \(installed.version) · No newer build found" }
         return "\(app.label) \(installed.version) is up to date"
     }
 

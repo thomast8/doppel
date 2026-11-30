@@ -76,6 +76,16 @@ final class InstanceStore: ObservableObject {
     @Published var listLoaded = false
     /// The apps whose last check the CLI answered with "current".
     @Published var upToDateApps: Set<InstanceApp> = []
+    @Published private(set) var claudeUsesLatest = UserDefaults.standard.bool(forKey: "ClaudeUsesLatest")
+
+    func setClaudeUsesLatest(_ enabled: Bool) {
+        guard !checkingForUpdates, !busy.contains("update"), enabled != claudeUsesLatest else { return }
+        UserDefaults.standard.set(enabled, forKey: "ClaudeUsesLatest")
+        claudeUsesLatest = enabled
+        upToDateApps.remove(.claude)
+        updates[.claude] = nil
+        checkForUpdates(userInitiated: true)
+    }
     /// What long-running work is doing, for the panel's progress banner.
     @Published var progressNote: String?
     /// The latest step the CLI reported for that work, when it reports any.
@@ -610,9 +620,12 @@ final class InstanceStore: ObservableObject {
         }
         checkingForUpdates = true
         let apps = InstanceApp.allCases.filter { $0 == .chatgpt || FileManager.default.fileExists(atPath: $0.path) }
+        let useClaudeLatest = claudeUsesLatest
         Task.detached { [weak self] in
             let results = apps.map { app in
-                (app, Self.runProcess(cli: cli, arguments: app.cliPrefix + ["update", "check", "--porcelain"]))
+                var arguments = app.cliPrefix + ["update", "check", "--porcelain"]
+                if app == .claude && useClaudeLatest { arguments.append("--latest") }
+                return (app, Self.runProcess(cli: cli, arguments: arguments))
             }
             await MainActor.run { [weak self] in
                 guard let self else { return }

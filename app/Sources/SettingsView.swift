@@ -89,7 +89,13 @@ struct SettingsView: View {
                 }
             }
             if store.isInstalled(.claude) {
-                Section("Claude") { vendorRow(.claude) }
+                Section("Claude") {
+                    vendorRow(.claude)
+                    Toggle("Check Claude’s Latest channel", isOn: Binding(
+                        get: { store.claudeUsesLatest },
+                        set: { store.setClaudeUsesLatest($0) }))
+                        .disabled(store.checkingForUpdates || store.busy.contains("update"))
+                }
             }
             Section("Doppel") {
                 BadgeRow(badge: StatusBadge(symbol: "square.on.square", color: .indigo,
@@ -122,7 +128,9 @@ struct SettingsView: View {
         let update = store.updates[app]
         let idle = app == .chatgpt
             ? "Doppel checks every six hours and updates every instance together."
-            : "Doppel checks Anthropic’s public Claude downloads every six hours. After updating Claude, rebuild your instances in Doppel."
+            : store.claudeUsesLatest
+                ? "Doppel checks Claude’s Latest channel every six hours."
+                : "Doppel checks Anthropic’s public Claude downloads every six hours."
         return BadgeRow(badge: StatusBadge(symbol: app == .chatgpt ? "arrow.down" : "arrow.triangle.2.circlepath",
                                            color: app == .chatgpt ? .blue : Design.claude,
                                            muted: update == nil),
@@ -161,7 +169,7 @@ struct SettingsView: View {
                     : "\(installed?.version ?? update.currentVersion) → \(update.targetVersion)"
             } else if let installed {
                 if store.upToDateApps.contains(app) {
-                    value = app == .claude ? "\(installed.version), no newer public download" : "\(installed.version), up to date"
+                    value = app == .claude ? "\(installed.version), no newer build found" : "\(installed.version), up to date"
                 } else {
                     value = installed.version
                 }
