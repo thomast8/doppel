@@ -22,10 +22,9 @@ struct VendorUpdate: Equatable {
     let targetVersion: String
     /// Instances known to be behind the installed vendor app.
     let staleInstanceCount: Int
-    let claudeDownloadURL: URL?
 
     init(app: InstanceApp = .chatgpt, state: VendorUpdateState, currentBuild: String, currentVersion: String,
-         targetBuild: String, targetVersion: String, staleInstanceCount: Int, claudeDownloadURL: URL? = nil) {
+         targetBuild: String, targetVersion: String, staleInstanceCount: Int) {
         self.app = app
         self.state = state
         self.currentBuild = currentBuild
@@ -33,7 +32,6 @@ struct VendorUpdate: Equatable {
         self.targetBuild = targetBuild
         self.targetVersion = targetVersion
         self.staleInstanceCount = staleInstanceCount
-        self.claudeDownloadURL = claudeDownloadURL
     }
 
     /// Stable tab-separated output from `doppel update check --porcelain`.
@@ -49,17 +47,7 @@ struct VendorUpdate: Equatable {
         let currentBuild = String(fields[1]), feedBuild = String(fields[3])
         switch state {
         case .available, .ready:
-            guard (app == .chatgpt || state == .available),
-                  isBuild(feedBuild, newerThan: currentBuild) else { return nil }
-            let archive = String(fields[5])
-            let downloadPath = "/darwin/universal/\(feedBuild)/Claude-"
-            let trustedArchive = ["releases", "releases-latest"].contains { directory in
-                let prefix = "https://downloads.claude.ai/\(directory)\(downloadPath)"
-                let filename = String(archive.dropFirst(prefix.count))
-                return archive.hasPrefix(prefix)
-                    && filename.range(of: #"^[0-9a-f]{40}\.zip$"#, options: .regularExpression) != nil
-            }
-            let downloadURL = app == .claude && trustedArchive ? URL(string: archive) : nil
+            guard isBuild(feedBuild, newerThan: currentBuild) else { return nil }
             return VendorUpdate(
                 app: app,
                 state: state,
@@ -67,8 +55,7 @@ struct VendorUpdate: Equatable {
                 currentVersion: String(fields[2]),
                 targetBuild: feedBuild,
                 targetVersion: String(fields[4]),
-                staleInstanceCount: fields.count >= 7 ? Int(fields[6]) ?? 0 : 0,
-                claudeDownloadURL: downloadURL)
+                staleInstanceCount: fields.count >= 7 ? Int(fields[6]) ?? 0 : 0)
         case .staleInstances:
             // A reconcile rebuilds the instances from the installed primary, so
             // the build to apply is the one already on this Mac rather than the

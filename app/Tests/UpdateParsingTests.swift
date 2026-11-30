@@ -142,22 +142,11 @@ final class UpdateParsingTests: XCTestCase {
         let claudeOffer = VendorUpdate.parse(claudeAvailable, app: .claude)
         expect(claudeOffer?.targetVersion == "4.5000.0" && claudeOffer?.staleInstanceCount == 2,
                "a Claude release offer should preserve the count of older clones")
-        expect(claudeOffer.map(MenuContent.bannerButtonTitle) == "Open Claude",
-               "a Claude release offer opens the vendor app")
-        let archive = "https://downloads.claude.ai/releases/darwin/universal/4.5000.0/Claude-0000000000000000000000000000000000000000.zip"
-        let claudeDownloadRow = "available\t4.4212.0\t4.4212.0\t4.5000.0\t4.5000.0\t\(archive)\t2\t0\n"
-        let claudeDownload = VendorUpdate.parse(claudeDownloadRow, app: .claude)
-        expect(claudeDownload?.claudeDownloadURL?.absoluteString == archive
-               && claudeDownload.map(MenuContent.bannerButtonTitle) == "Download",
-               "a public release offer opens the exact Claude archive")
-        let latestDownload = claudeDownloadRow.replacingOccurrences(of: "/releases/", with: "/releases-latest/")
-        expect(VendorUpdate.parse(latestDownload, app: .claude)?.claudeDownloadURL?.path.hasPrefix("/releases-latest/") == true,
-               "a Latest channel offer opens its own archive")
-        let untrustedDownload = claudeDownloadRow.replacingOccurrences(of: "downloads.claude.ai", with: "example.invalid")
-        expect(VendorUpdate.parse(untrustedDownload, app: .claude)?.claudeDownloadURL == nil,
-               "an untrusted URL must never open as a Claude download")
-        expect(VendorUpdate.parse(claudeAvailable.replacingOccurrences(of: "available", with: "ready"), app: .claude) == nil,
-               "Doppel cannot stage a Claude release")
+        expect(claudeOffer.map(MenuContent.bannerButtonTitle) == "Download",
+               "a Claude release offer starts Doppel's download")
+        let claudeReady = claudeAvailable.replacingOccurrences(of: "available", with: "ready")
+        expect(VendorUpdate.parse(claudeReady, app: .claude).map(MenuContent.bannerButtonTitle) == "Restart and Update",
+               "a staged Claude build offers installation through Doppel")
         expect(VendorUpdate.parse("stale-instances\t4.x.0\t4.x.0\t4.x.0\t4.x.0\t\t2\n", app: .claude) == nil,
                "a build that is not a version must not prompt")
         expect(VendorUpdate.isBuild("4.10.0", newerThan: "4.9.0"),

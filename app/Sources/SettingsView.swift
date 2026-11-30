@@ -122,8 +122,6 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    /// Doppel downloads ChatGPT itself; Claude updates itself and Doppel only
-    /// brings the instances up to it, so the idle captions say different things.
     private func vendorRow(_ app: InstanceApp) -> some View {
         let update = store.updates[app]
         let idle = app == .chatgpt

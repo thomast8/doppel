@@ -15,7 +15,7 @@ final class StatusMessagesTests: XCTestCase {
     func testProgressNamesThePhaseThatIsActuallyRunning() {
         XCTAssertEqual(StatusMessages.progress(for: available), "Downloading and verifying ChatGPT 1.1…")
         XCTAssertEqual(StatusMessages.progress(for: ready),
-                       "Installing ChatGPT 1.1 and rebuilding every instance…")
+                       "Installing ChatGPT 1.1 and rebuilding instances…")
         XCTAssertEqual(StatusMessages.progress(for: stale), "Rebuilding 2 outdated ChatGPT instances…")
         XCTAssertEqual(StatusMessages.progress(for: claudeStale), "Rebuilding 1 outdated Claude instance…")
     }

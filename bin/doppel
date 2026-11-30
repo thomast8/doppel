@@ -114,13 +114,13 @@ progress() {
 download_with_progress() {
     local url="$1" output="$2" label="$3" from="$4" to="$5" total size pid
     if [[ "${DOPPEL_PROGRESS:-0}" != "1" ]]; then
-        /usr/bin/curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 \
+        /usr/bin/curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 \
             --continue-at - --output "$output" "$url"
         return
     fi
-    total="$(/usr/bin/curl --fail --silent --location --head "$url" 2>/dev/null | \
+    total="$(/usr/bin/curl -q --proto '=https' --proto-redir '=https' --fail --silent --location --head "$url" 2>/dev/null | \
         /usr/bin/awk 'tolower($1) == "content-length:" { value = $2 } END { print value + 0 }')"
-    /usr/bin/curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 \
+    /usr/bin/curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 \
         --continue-at - --output "$output" "$url" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
@@ -2522,8 +2522,8 @@ fetch_latest_update() {
 
 prepared_update_app() {
     local version="$1"
-    valid_build_number "$version" || return 1
-    print -r -- "$UPDATE_ROOT/Prepared/$version/ChatGPT.app"
+    valid_source_build "$version" || return 1
+    print -r -- "$UPDATE_ROOT/Prepared/$version/$VENDOR_LABEL.app"
 }
 
 update_metadata_value() {
@@ -2583,8 +2583,7 @@ sys.exit(1)
 
 # Porcelain columns are append-only: state, installed build and version, feed
 # build and version, download URL, then counts of instances behind and ahead.
-# Claude archives open in the browser for manual installation. If the feed
-# fails, the check is unchecked unless instances need a rebuild.
+# If the Claude feed fails, the check is unchecked unless instances need a rebuild.
 cmd_update_check() {
     local porcelain=0 latest_channel=0 option
     local usage="usage: doppel update check [--porcelain]"
@@ -2622,12 +2621,14 @@ cmd_update_check() {
     else
         latest="$(fetch_latest_update)"
         IFS=$'\t' read -r latest_version latest_short latest_url <<< "$latest"
-        if (( latest_version > current )); then
+        if source_build_is_newer "$latest_version" "$current"; then
             update_state="available"
-            prepared="$(prepared_update_app "$latest_version")"
-            if validate_vendor_app "$prepared" "$latest_version"; then
-                update_state="ready"
-            fi
+        fi
+    fi
+    if [[ "$update_state" == available ]]; then
+        prepared="$(prepared_update_app "$latest_version")"
+        if validate_vendor_app "$prepared" "$latest_version"; then
+            update_state="ready"
         fi
     fi
     if [[ "$DOPPEL_APP_KIND" == claude || "$update_state" == current ]]; then
@@ -2636,7 +2637,7 @@ cmd_update_check() {
         # can catch the instances up after the vendor update.
         drift="$(instance_build_drift "$current")"
         IFS=$'\t' read -r stale ahead <<< "$drift"
-        if (( stale > 0 )) && [[ "$update_state" != available ]]; then
+        if (( stale > 0 )) && [[ "$update_state" == current || "$update_state" == unchecked ]]; then
             update_state="stale-instances"
         fi
     fi
@@ -2662,11 +2663,13 @@ cmd_update_check() {
     elif [[ "$update_state" == "current" ]]; then
         print -r -- "$VENDOR_LABEL $current_short ($current) is up to date."
     elif [[ "$update_state" == "ready" ]]; then
-        print -r -- "ChatGPT $latest_short ($latest_version) is downloaded and ready to install."
+        print -r -- "$VENDOR_LABEL $latest_short ($latest_version) is downloaded and ready to install with '$UPDATE_COMMAND apply $latest_version'."
     elif [[ "$update_state" == "unchecked" ]]; then
         print -r -- "Could not check Claude for updates. $current_short ($current) is installed."
     elif [[ "$DOPPEL_APP_KIND" == claude ]]; then
-        print -r -- "Claude $latest_short is available; $current_short is installed. Download it from $latest_url, then rebuild your instances in Doppel."
+        local prepare_command="$UPDATE_COMMAND prepare"
+        (( ! latest_channel )) || prepare_command+=" --latest"
+        print -r -- "Claude $latest_short is available; $current_short is installed. Run '$prepare_command' to download and verify it."
     else
         print -r -- "ChatGPT $latest_short ($latest_version) is available; current is $current_short ($current)."
     fi
@@ -2768,6 +2771,13 @@ plan_vendor_update_restart() {
 # declares both. Refusing is terminal, so it happens here rather than being
 # handed back for every call site to re-check.
 decide_vendor_update_restart() {
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        vendor_kind=none
+        if bundle_app_is_running "$PRIMARY_APP"; then
+            vendor_kind=bare
+        fi
+        return 0
+    fi
     local plan
     plan="$(plan_vendor_update_restart "$(iab_slot_slug)" "$(vendor_runtime_snapshot)")"
     vendor_kind="${plan%%$'\t'*}"
@@ -2813,57 +2823,65 @@ abort_update_cleanup() {
 }
 
 cmd_update_prepare() {
-    [[ $# -eq 0 ]] || die "usage: doppel update prepare"
-    validate_vendor_app "$PRIMARY_APP" || die "the primary $VENDOR_LABEL app is missing or is not valid vendor-signed code"
-    # Claude's own updater is the only thing that installs Claude, so there is
-    # never a download to stage; the instances catch up through apply.
-    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
-        print -r -- "already current"$'\t'"$(primary_version)"
-        return 0
+    local latest_channel=0
+    if [[ "$DOPPEL_APP_KIND" == claude && $# -eq 1 && "$1" == --latest ]]; then
+        latest_channel=1
+    else
+        [[ $# -eq 0 ]] || die "usage: $UPDATE_COMMAND prepare"
     fi
+    validate_vendor_app "$PRIMARY_APP" || die "the primary $VENDOR_LABEL app is missing or is not valid vendor-signed code"
     local current latest latest_version latest_short latest_url prepared partial archive staging extracted metadata
-    progress 2 "Checking OpenAI's update feed"
+    progress 2 "Checking for a $VENDOR_LABEL update"
+    acquire_update_lock
+    trap 'release_update_lock' EXIT INT TERM
     current="$(primary_version)"
-    latest="$(fetch_latest_update)"
-    IFS=$'\t' read -r latest_version latest_short latest_url <<< "$latest"
-    (( latest_version > current )) || { print -r -- "already current\t$current"; return 0; }
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        latest="$(fetch_latest_claude_release "$current" "$latest_channel")" || die "could not check Anthropic's Claude update feed"
+        IFS=$'\t' read -r latest_version latest_url <<< "$latest"
+        latest_short="$latest_version"
+    else
+        latest="$(fetch_latest_update)"
+        IFS=$'\t' read -r latest_version latest_short latest_url <<< "$latest"
+    fi
+    source_build_is_newer "$latest_version" "$current" || { printf 'already current\t%s\n' "$current"; return 0; }
     prepared="$(prepared_update_app "$latest_version")"
     if validate_vendor_app "$prepared" "$latest_version"; then
-        print -r -- "ready\t$latest_version\t$latest_short"
+        printf 'ready\t%s\t%s\n' "$latest_version" "$latest_short"
         return 0
     fi
 
-    acquire_update_lock
-    trap 'release_update_lock' EXIT INT TERM
     mkdir -p "$UPDATE_ROOT/Downloads" "$UPDATE_ROOT/Staging" "$UPDATE_ROOT/Prepared"
-    partial="$UPDATE_ROOT/Downloads/ChatGPT-$latest_version.zip.partial"
-    archive="$UPDATE_ROOT/Downloads/ChatGPT-$latest_version.zip"
+    partial="$UPDATE_ROOT/Downloads/$VENDOR_LABEL-$latest_version.zip.partial"
+    archive="$UPDATE_ROOT/Downloads/$VENDOR_LABEL-$latest_version.zip"
     if [[ ! -f "$archive" ]]; then
-        [[ "${DOPPEL_PROGRESS:-0}" == "1" ]] || print -u2 -r -- "Downloading ChatGPT $latest_short…"
-        download_with_progress "$latest_url" "$partial" "Downloading ChatGPT $latest_short" 5 80 || \
-            die "downloading ChatGPT $latest_short failed; the partial download was kept for retry"
-        /bin/mv "$partial" "$archive" || die "finishing the ChatGPT download failed"
+        [[ "${DOPPEL_PROGRESS:-0}" == "1" ]] || print -u2 -r -- "Downloading $VENDOR_LABEL $latest_short…"
+        download_with_progress "$latest_url" "$partial" "Downloading $VENDOR_LABEL $latest_short" 5 80 || \
+            die "downloading $VENDOR_LABEL $latest_short failed; the partial download was kept for retry"
+        /bin/mv "$partial" "$archive" || die "finishing the $VENDOR_LABEL download failed"
     fi
 
     staging="$UPDATE_ROOT/Staging/$latest_version.$$"
     [[ ! -e "$staging" ]] || die "the update staging path already exists: $staging"
     /bin/mkdir "$staging" || die "creating the update staging directory failed"
-    progress 82 "Unpacking ChatGPT $latest_short"
+    progress 82 "Unpacking $VENDOR_LABEL $latest_short"
     if ! /usr/bin/ditto -x -k "$archive" "$staging"; then
         /bin/rm -rf "$staging"
-        die "unpacking ChatGPT $latest_short failed"
+        /bin/rm -f "$archive"
+        die "unpacking $VENDOR_LABEL $latest_short failed"
     fi
     local -a apps
     apps=("$staging"/*.app(N/))
     if (( ${#apps} != 1 )); then
         /bin/rm -rf "$staging"
-        die "the ChatGPT update contained ${#apps} top-level app bundles instead of one"
+        /bin/rm -f "$archive"
+        die "the $VENDOR_LABEL update contained ${#apps} top-level app bundles instead of one"
     fi
     extracted="${apps[1]}"
-    progress 92 "Verifying OpenAI's signature"
+    progress 92 "Verifying the $VENDOR_LABEL signature"
     if ! validate_vendor_app "$extracted" "$latest_version"; then
         /bin/rm -rf "$staging"
-        die "the downloaded ChatGPT app failed its bundle ID, version, Team ID, or strict signature check"
+        /bin/rm -f "$archive"
+        die "the downloaded $VENDOR_LABEL app failed its bundle ID, version, Team ID, or strict signature check"
     fi
 
     local prepared_root="$UPDATE_ROOT/Prepared/$latest_version"
@@ -2873,7 +2891,7 @@ cmd_update_prepare() {
         /bin/mv "$prepared_root" "$rejected" || die "moving an invalid prepared update aside failed"
     fi
     /bin/mkdir "$prepared_root" || die "creating the prepared-update directory failed"
-    /bin/mv "$extracted" "$prepared" || die "staging the verified ChatGPT app failed"
+    /bin/mv "$extracted" "$prepared" || die "staging the verified $VENDOR_LABEL app failed"
     metadata="$prepared_root/update.plist"
     /usr/bin/plutil -create xml1 "$metadata"
     /usr/bin/plutil -insert Build -string "$latest_version" "$metadata"
@@ -2883,7 +2901,7 @@ cmd_update_prepare() {
     prune_update_storage "$current"
     release_update_lock
     trap - EXIT INT TERM
-    print -r -- "ready\t$latest_version\t$latest_short"
+    printf 'ready\t%s\t%s\n' "$latest_version" "$latest_short"
 }
 
 verify_managed_instance() {
@@ -3126,13 +3144,10 @@ cmd_update_apply() {
     validate_vendor_app "$PRIMARY_APP" || die "the installed primary $VENDOR_LABEL app is not valid vendor-signed code"
     current="$(primary_version)"
     if [[ "$DOPPEL_APP_KIND" == claude ]]; then
-        # Claude installs itself. What Doppel can do is bring the instances up
-        # to the app already installed, so a named version has to be that one:
-        # anything else is a request this command cannot carry out.
+        # With no explicit target, keep the existing recovery command: bring
+        # older instances up to the copy of Claude already installed.
         noun=version
         [[ -n "$version" ]] || version="$current"
-        [[ "$version" == "$current" ]] || \
-            die "Claude updates itself; Doppel can only rebuild instances from the installed Claude $current"
     elif [[ -z "$version" ]]; then
         local latest latest_short latest_url
         latest="$(fetch_latest_update)"
@@ -3146,13 +3161,10 @@ cmd_update_apply() {
     if (( from_feed && version < current )); then
         version="$current"
     fi
-    prepared="" prepared_root=""
-    if [[ "$DOPPEL_APP_KIND" == chatgpt ]]; then
-        prepared="$(prepared_update_app "$version")"
-        prepared_root="${prepared:h}"
-    fi
+    prepared="$(prepared_update_app "$version")"
+    prepared_root="${prepared:h}"
     if [[ "$version" == "$current" ]]; then
-        # ChatGPT's own updater can install a build between Doppel staging it
+        # The vendor's own updater can install a build between Doppel staging it
         # and the user accepting the restart, and it only ever moves the
         # primary. Reconciling rebuilds the managed instances from the app that
         # is already installed: nothing is downloaded, nothing is swapped, and
@@ -3165,8 +3177,8 @@ cmd_update_apply() {
         # newer build than the primary.
         reconcile_only=1
     else
-        (( version > current )) || die "ChatGPT $version is older than the installed build $current"
-        validate_vendor_app "$prepared" "$version" || die "ChatGPT $version has not been downloaded and verified; run 'doppel update prepare' first"
+        source_build_is_newer "$version" "$current" || die "$VENDOR_LABEL $version is older than the installed $noun $current"
+        validate_vendor_app "$prepared" "$version" || die "$VENDOR_LABEL $version has not been downloaded and verified; run '$UPDATE_COMMAND prepare' first"
     fi
     progress 3 "Checking that this $VENDOR_LABEL $noun can be patched"
     if (( reconcile_only )); then
@@ -3174,7 +3186,7 @@ cmd_update_apply() {
     else
         precheck_patch_compat "$prepared"
     fi
-    [[ -z "$prepared_root" ]] || target_short="$(update_metadata_value "$version" Version)"
+    target_short="$(update_metadata_value "$version" Version)"
     if [[ -z "$target_short" ]] && (( reconcile_only )); then
         target_short="$(primary_short_version)"
     fi
@@ -3215,6 +3227,10 @@ cmd_update_apply() {
         if (( reconcile_only )) && ! is_reconcile_target "$dir"; then
             continue
         fi
+        if (( ! reconcile_only )) && [[ "$DOPPEL_APP_KIND" == claude ]] && \
+            source_build_is_newer "$(instance_source_build "$app")" "$version"; then
+            continue
+        fi
         dirs+=("$dir")
         names+=("$(config_value "$dir" DOPPEL_DISPLAY_NAME)")
         apps+=("$app")
@@ -3223,7 +3239,9 @@ cmd_update_apply() {
             running_apps+=("$app")
         fi
     done
-    (( ${#dirs} > 0 )) || die "there are no installed managed instances to update"
+    if [[ "$DOPPEL_APP_KIND" == chatgpt ]] && (( ${#dirs} == 0 )); then
+        die "there are no installed managed instances to update"
+    fi
     # Decide again. Verifying the vendor signature of a 1 GB bundle, taking the
     # lock and installing the engine assets all happen between here and the
     # check above, and the user can quit or open ChatGPT throughout.
@@ -3256,7 +3274,7 @@ cmd_update_apply() {
     local index
     progress 15 "Closing running instances"
     if [[ "$vendor_kind" != "none" ]]; then
-        quit_instance "$PRIMARY_APP" "$PRIMARY_BUNDLE_ID" "ChatGPT"
+        quit_instance "$PRIMARY_APP" "$PRIMARY_BUNDLE_ID" "$VENDOR_LABEL"
     fi
     for (( index = 1; index <= ${#dirs}; index++ )); do
         app="${apps[$index]}"
@@ -3265,24 +3283,28 @@ cmd_update_apply() {
         quit_instance "$app" "$bundle_id" "$name"
     done
 
+    # The original may have updated itself while Doppel was preparing or quitting
+    # apps. Recheck before replacing it or rebuilding from a different version.
+    validate_vendor_app "$PRIMARY_APP" "$current" || die "the primary $VENDOR_LABEL changed during the update; check for updates again"
     if (( reconcile_only == 0 )); then
+        validate_vendor_app "$prepared" "$version" || die "the prepared $VENDOR_LABEL update is no longer valid"
         stamp="$(/bin/date '+%Y%m%d-%H%M%S')"
         # Keep the untouched vendor-signed rollback whole. macOS can deny edits
         # inside it through App Management, while placing the complete bundle in
         # a dot-directory keeps it out of app discovery without changing its
         # seal.
         /bin/mkdir -p "$UPDATE_ROOT/.Backups"
-        backup="$UPDATE_ROOT/.Backups/ChatGPT.$current.$stamp.app"
+        backup="$UPDATE_ROOT/.Backups/$VENDOR_LABEL.$current.$stamp.app"
         [[ ! -e "$backup" ]] || die "the primary rollback path already exists: $backup"
-        progress 22 "Installing ChatGPT $target_short"
+        progress 22 "Installing $VENDOR_LABEL $target_short"
         "$LSREGISTER" -u "$PRIMARY_APP" >/dev/null 2>&1 || true
-        /bin/mv "$PRIMARY_APP" "$backup" || die "moving the current primary ChatGPT app into rollback storage failed"
+        /bin/mv "$PRIMARY_APP" "$backup" || die "moving the current primary $VENDOR_LABEL app into rollback storage failed"
         if ! /bin/mv "$prepared" "$PRIMARY_APP"; then
             /bin/mv "$backup" "$PRIMARY_APP" || true
-            die "installing ChatGPT $target_short failed; the previous primary was restored"
+            die "installing $VENDOR_LABEL $target_short failed; the previous primary was restored"
         fi
         if ! validate_vendor_app "$PRIMARY_APP" "$version"; then
-            local rejected="$UPDATE_ROOT/Rejected/ChatGPT.$version.$stamp.app"
+            local rejected="$UPDATE_ROOT/Rejected/$VENDOR_LABEL.$version.$stamp.app"
             /bin/mkdir -p "${rejected:h}"
             /bin/mv "$PRIMARY_APP" "$rejected" || true
             /bin/mv "$backup" "$PRIMARY_APP" || true
@@ -3334,7 +3356,7 @@ cmd_update_apply() {
     case "$vendor_kind" in
         bare)
             if ! /usr/bin/open -na "$PRIMARY_APP" >/dev/null 2>&1 || ! wait_for_instance "$PRIMARY_APP"; then
-                failures+=("the primary ChatGPT app was updated but did not reopen")
+                failures+=("the primary $VENDOR_LABEL app was updated but did not reopen")
             fi
             ;;
         vendor-profile)
@@ -3361,7 +3383,7 @@ cmd_update_apply() {
             ;;
     esac
 
-    local outcome="updated" summary="ChatGPT updated to $target_short"
+    local outcome="updated" summary="$VENDOR_LABEL updated to $target_short"
     if (( reconcile_only )); then
         outcome="reconciled"
         summary="$VENDOR_LABEL $target_short was already installed"
@@ -3373,15 +3395,13 @@ cmd_update_apply() {
     fi
     /bin/rm -f "$restart_manifest"
     UPDATE_ABORT_MANIFEST=""
-    if [[ -z "$prepared_root" ]]; then
-        : # Claude never stages anything, so there is nothing to clear.
-    elif (( reconcile_only )); then
+    if (( reconcile_only )); then
         # A build the primary already carries can never be installed from
         # staging, so whatever a superseded prepare left there is dead weight.
         # Named piece by piece rather than removed wholesale: the same narrow
         # reach as the install path below, which only ever names what it put
         # there.
-        /bin/rm -rf "$prepared_root/ChatGPT.app"
+        /bin/rm -rf "$prepared"
         /bin/rm -f "$prepared_root/update.plist"
         /bin/rmdir "$prepared_root" 2>/dev/null || true
     else
@@ -3390,7 +3410,7 @@ cmd_update_apply() {
         /bin/rm -f "$prepared_root/update.plist"
         /bin/rmdir "$prepared_root" 2>/dev/null || true
     fi
-    [[ "$DOPPEL_APP_KIND" == claude ]] || prune_update_storage "$version"
+    prune_update_storage "$version"
     release_update_lock
     trap - EXIT INT TERM
     printf '%s\t%s\t%s\t%s\t%s\n' "$outcome" "$current" "$version" "${#verified_apps}" "$reopened"
@@ -4036,40 +4056,47 @@ readonly DEFAULT_KEEP_UPDATE_BACKUPS=2
 # toward the limit; the rest of the limit is filled with the newest by stamp.
 prune_update_storage() {
     local current="$1" keep="${DOPPEL_KEEP_UPDATE_BACKUPS:-$DEFAULT_KEEP_UPDATE_BACKUPS}"
-    local entry build newest=0 name row
+    local entry build newest="" name row
     [[ "$keep" == <1-> ]] || keep="$DEFAULT_KEEP_UPDATE_BACKUPS"
 
-    for entry in "$UPDATE_ROOT/Downloads"/ChatGPT-<->.zip(N); do
-        build="${${entry:t:r}#ChatGPT-}"
-        (( build > newest )) && newest="$build"
+    for entry in "$UPDATE_ROOT/Downloads"/"$VENDOR_LABEL"-*.zip(N); do
+        build="${${entry:t:r}#${VENDOR_LABEL}-}"
+        valid_source_build "$build" || continue
+        if [[ -z "$newest" ]] || source_build_is_newer "$build" "$newest"; then
+            newest="$build"
+        fi
     done
-    for entry in "$UPDATE_ROOT/Downloads"/ChatGPT-<->.zip(N); do
-        build="${${entry:t:r}#ChatGPT-}"
-        (( build == newest )) || /bin/rm -f "$entry"
+    for entry in "$UPDATE_ROOT/Downloads"/"$VENDOR_LABEL"-*.zip(N); do
+        build="${${entry:t:r}#${VENDOR_LABEL}-}"
+        valid_source_build "$build" || continue
+        [[ "$build" == "$newest" ]] || /bin/rm -f "$entry"
     done
 
-    # A prepared build is only useful while it is newer than what is installed,
-    # and apply only ever installs the newest of those.
-    if valid_build_number "$current"; then
-        newest=0
-        for entry in "$UPDATE_ROOT/Prepared"/<->(N/); do
-            (( ${entry:t} > current && ${entry:t} > newest )) && newest="${entry:t}"
+    # Only keep the newest pending build that is ahead of the primary.
+    if valid_source_build "$current"; then
+        newest="$current"
+        for entry in "$UPDATE_ROOT/Prepared"/*(N/); do
+            source_build_is_newer "${entry:t}" "$newest" && newest="${entry:t}"
         done
-        for entry in "$UPDATE_ROOT/Prepared"/<->(N/); do
-            (( ${entry:t} == newest )) || /bin/rm -rf "$entry"
+        for entry in "$UPDATE_ROOT/Prepared"/*(N/); do
+            valid_source_build "${entry:t}" || continue
+            [[ "$newest" != "$current" && "${entry:t}" == "$newest" ]] || /bin/rm -rf "$entry"
         done
     fi
 
     local -a rows keepers
-    for entry in "$UPDATE_ROOT/.Backups"/ChatGPT.<->.*.app(N/); do
+    for entry in "$UPDATE_ROOT/.Backups"/"$VENDOR_LABEL".*.app(N/); do
         name="${entry:t:r}"
+        build="${name#${VENDOR_LABEL}.}"
+        valid_source_build "${build%.*}" || continue
         rows+=("${name##*.} $entry")
     done
     rows=(${(On)rows})
-    if valid_build_number "$current"; then
+    if valid_source_build "$current"; then
         for row in $rows; do
-            entry="${row#* }"; build="${${entry:t}#ChatGPT.}"
-            [[ "${build%%.*}" == "$current" ]] && (( ${#keepers} < keep )) && keepers+=("$entry")
+            entry="${row#* }"
+            build="${${entry:t:r}#${VENDOR_LABEL}.}"
+            [[ "${build%.*}" == "$current" ]] && (( ${#keepers} < keep )) && keepers+=("$entry")
         done
     fi
     for row in $rows; do

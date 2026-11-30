@@ -1,8 +1,5 @@
 #!/bin/zsh
-# The Claude update path. Claude's own updater replaces /Applications/Claude.app
-# on its own schedule and never touches the instances, so for Claude there is
-# nothing for Doppel to download. Checks can report a newer vendor release,
-# and apply rebuilds instances from the app that is installed.
+# Claude release detection and reconciliation after the original app is updated.
 #
 # Same shape as qa/update-reconcile.zsh, for the same reasons: the home and the
 # install root are throwaway, the instances are real clones of the installed
@@ -87,7 +84,20 @@ write_manifest "$NEWER"
 ROW="$(claude update check --porcelain)"
 check "a newer release is offered before Claude updates itself" \
     "$(field "$ROW" 1)/$(field "$ROW" 2)/$(field "$ROW" 4)" "available/$BUILD/$NEWER"
+OUT="$(claude update apply "$NEWER" 2>&1)"
+[[ $? -ne 0 && "$OUT" == *"has not been downloaded and verified"* ]] \
+    && pass "a newer release cannot be installed before staging" \
+    || fail "a newer release cannot be installed before staging" "got: $OUT"
 check "the offer carries the exact public archive" "$(field "$ROW" 6)" "$(release_url "$NEWER")"
+# A damaged archive in Doppel's cache should fail without altering Claude.
+update_downloads="$DOPPEL_HOME/updates/Downloads"
+mkdir -p "$update_downloads"
+printf 'invalid zip\n' > "$update_downloads/Claude-$NEWER.zip"
+OUT="$(claude update prepare 2>&1)"
+[[ $? -ne 0 && "$OUT" == *"unpacking Claude $NEWER failed"* && ! -e "$update_downloads/Claude-$NEWER.zip" ]] \
+    && pass "a damaged download is rejected and can be retried" \
+    || fail "a damaged download is rejected and can be retried" "got: $OUT"
+check "preparation did not replace Claude" "$(app_stamp "$PRIMARY")" "$PRIMARY_STAMP"
 LATEST_URL="$(release_url "$NEWER" | /usr/bin/sed "s@/releases/@/releases-latest/@")"
 write_manifest "$NEWER" "$LATEST_URL"
 ROW="$(claude update check --porcelain --latest)"
@@ -154,7 +164,7 @@ claude update verify >/dev/null 2>&1 \
     && fail "verification fails while an instance is behind" "verify passed" \
     || pass "verification fails while an instance is behind"
 OUT="$(claude update apply 0.0.2 2>&1)"
-[[ $? -ne 0 && "$OUT" == *"Claude updates itself"* ]] \
+[[ $? -ne 0 && "$OUT" == *"older than the installed version"* ]] \
     && pass "a version other than the installed one is refused" \
     || fail "a version other than the installed one is refused" "got: $OUT"
 

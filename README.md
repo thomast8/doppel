@@ -46,11 +46,13 @@ one sign-in before starting another or rebuilding instances. Doppel restores the
 after the callback, cancellation, timeout or normal quit. Claude's callback and
 nonce validation remain in place.
 
-Update the original `/Applications/Claude.app`, then reopen or rebuild its managed
-instances. Updates inside clones are disabled so they cannot replace their own
-profile routing. ChatGPT's coordinated update feed, Browser assignment, Creator
-Micro assignment and iPhone Remote Access remain ChatGPT-specific. Claude's own
-restrictions on browser pairing with relocated profiles remain in effect.
+Use **Download** in Doppel to stage a Claude update from Anthropic. Choose
+**Restart and Update** to update the original Claude app and rebuild its managed
+instances. If Claude has already updated itself, Doppel offers **Rebuild** for
+outdated instances. Updates inside clones are disabled to preserve their profile
+routing. Browser assignment, Creator Micro assignment and iPhone Remote Access
+remain ChatGPT-specific. Claude's restrictions on browser pairing with relocated
+profiles remain in effect.
 
 <p align="center">
   <img src="docs/images/panel.png" width="360"
