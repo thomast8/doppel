@@ -687,19 +687,7 @@ final class InstanceStore: ObservableObject {
             return
         }
         switch update.state {
-        case .available:
-            if app == .claude {
-                if let url = update.claudeDownloadURL {
-                    if !NSWorkspace.shared.open(url) {
-                        report("Could not open the Claude download.", for: "update-check-claude")
-                    }
-                } else if !NSWorkspace.shared.open(URL(fileURLWithPath: app.path)) {
-                    report("Could not open Claude. Open it from Applications and choose Check for Updates.",
-                           for: "update-check-claude")
-                }
-            } else {
-                prepareUpdate(update)
-            }
+        case .available: prepareUpdate(update)
         case .ready, .staleInstances: applyUpdate(update)
         }
     }
@@ -723,9 +711,11 @@ final class InstanceStore: ObservableObject {
         busy.insert("update")
         updatingApp = update.app
         progressNote = StatusMessages.progress(for: update)
+        let useClaudeLatest = update.app == .claude && claudeUsesLatest
         Task.detached { [weak self] in
-            let result = Self.runProcess(cli: cli, arguments: update.app.cliPrefix + ["update", "prepare"],
-                                         onProgress: self?.globalProgressSink())
+            var arguments = update.app.cliPrefix + ["update", "prepare"]
+            if useClaudeLatest { arguments.append("--latest") }
+            let result = Self.runProcess(cli: cli, arguments: arguments, onProgress: self?.globalProgressSink())
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busy.remove("update")
@@ -742,7 +732,9 @@ final class InstanceStore: ObservableObject {
                     // Doppel was downloading it. Offering "Restart and Update"
                     // on that would apply a build the primary already has, so
                     // the state is re-read instead of assumed.
-                    guard Self.resultFields(output).first == "ready" else {
+                    let fields = Self.resultFields(output)
+                    guard fields.count >= 3, fields[0] == "ready",
+                          VendorUpdate.isBuild(fields[1], newerThan: update.currentBuild) else {
                         self.updates[update.app] = nil
                         self.checkForUpdates(userInitiated: true)
                         return
@@ -752,8 +744,8 @@ final class InstanceStore: ObservableObject {
                         state: .ready,
                         currentBuild: update.currentBuild,
                         currentVersion: update.currentVersion,
-                        targetBuild: update.targetBuild,
-                        targetVersion: update.targetVersion,
+                        targetBuild: String(fields[1]),
+                        targetVersion: String(fields[2]),
                         staleInstanceCount: 0)
                     self.updates[update.app] = ready
                     self.announce(ready)

@@ -10,7 +10,7 @@ enum StatusMessages {
         let app = update.app.label
         switch update.state {
         case .available: return "Downloading and verifying \(app) \(update.targetVersion)…"
-        case .ready: return "Installing \(app) \(update.targetVersion) and rebuilding every instance…"
+        case .ready: return "Installing \(app) \(update.targetVersion) and rebuilding instances…"
         case .staleInstances:
             return update.staleInstanceCount == 1
                 ? "Rebuilding 1 outdated \(app) instance…"
@@ -21,7 +21,7 @@ enum StatusMessages {
     static func offer(_ update: VendorUpdate) -> (title: String, body: String) {
         let action: String
         switch update.state {
-        case .available: action = update.app == .claude && update.claudeDownloadURL == nil ? "Open Claude to update it" : "Download it"
+        case .available: action = "Download it"
         case .ready: action = "Restart and update"
         case .staleInstances: action = "Rebuild them"
         }

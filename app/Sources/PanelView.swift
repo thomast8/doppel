@@ -540,15 +540,10 @@ struct MenuContent: View {
     static func updateDetail(_ update: VendorUpdate) -> String {
         switch update.state {
         case .ready:
-            return "Running instances close, update together and reopen. Save unfinished chats first, and choose Quit if an app asks."
+            return "Doppel updates the original app and rebuilds its instances. Open apps close and reopen. Save unfinished chats first, and choose Quit if an app asks."
         case .available:
-            if update.claudeDownloadURL != nil {
-                return "Download from Anthropic and replace Claude in Applications. Then click Check now in Doppel to rebuild your instances."
-            }
-            if update.app == .claude {
-                return "Open Claude and choose Check for Updates in its app menu. After updating, click Check now in Doppel to rebuild your instances."
-            }
-            return "Doppel downloads it from OpenAI and verifies it. Nothing closes until you restart."
+            let vendor = update.app == .claude ? "Anthropic" : "OpenAI"
+            return "Doppel downloads the update from \(vendor) and verifies it. Apps stay open until you choose Restart and Update."
         case .staleInstances:
             return "\(update.app.label) updated itself. Rebuilding closes the outdated instances and reopens them. Save unfinished chats first."
         }
@@ -559,7 +554,7 @@ struct MenuContent: View {
     static func bannerButtonTitle(_ update: VendorUpdate) -> String {
         switch update.state {
         case .ready: return "Restart and Update"
-        case .available: return update.app == .claude && update.claudeDownloadURL == nil ? "Open Claude" : "Download"
+        case .available: return "Download"
         case .staleInstances: return "Rebuild"
         }
     }
