@@ -2898,7 +2898,7 @@ cmd_update_prepare() {
     /usr/bin/plutil -insert Version -string "$latest_short" "$metadata"
     /usr/bin/plutil -insert URL -string "$latest_url" "$metadata"
     /bin/rm -rf "$staging"
-    prune_update_storage "$current"
+    prune_update_storage "$current" "$latest_version"
     release_update_lock
     trap - EXIT INT TERM
     printf 'ready\t%s\t%s\n' "$latest_version" "$latest_short"
@@ -4055,7 +4055,7 @@ readonly DEFAULT_KEEP_UPDATE_BACKUPS=2
 # removed (a downgraded primary needs exactly that one to go back) and counts
 # toward the limit; the rest of the limit is filled with the newest by stamp.
 prune_update_storage() {
-    local current="$1" keep="${DOPPEL_KEEP_UPDATE_BACKUPS:-$DEFAULT_KEEP_UPDATE_BACKUPS}"
+    local current="$1" just_prepared="${2:-}" keep="${DOPPEL_KEEP_UPDATE_BACKUPS:-$DEFAULT_KEEP_UPDATE_BACKUPS}"
     local entry build newest="" name row
     [[ "$keep" == <1-> ]] || keep="$DEFAULT_KEEP_UPDATE_BACKUPS"
 
@@ -4072,7 +4072,8 @@ prune_update_storage() {
         [[ "$build" == "$newest" ]] || /bin/rm -f "$entry"
     done
 
-    # Only keep the newest pending build that is ahead of the primary.
+    # Keep the newest pending build and the one just prepared. The active
+    # Claude channel can be offering an older release than the other channel.
     if valid_source_build "$current"; then
         newest="$current"
         for entry in "$UPDATE_ROOT/Prepared"/*(N/); do
@@ -4080,6 +4081,7 @@ prune_update_storage() {
         done
         for entry in "$UPDATE_ROOT/Prepared"/*(N/); do
             valid_source_build "${entry:t}" || continue
+            [[ "${entry:t}" == "$just_prepared" ]] && continue
             [[ "$newest" != "$current" && "${entry:t}" == "$newest" ]] || /bin/rm -rf "$entry"
         done
     fi
