@@ -122,7 +122,7 @@ struct SettingsView: View {
         let update = store.updates[app]
         let idle = app == .chatgpt
             ? "Doppel checks every six hours and updates every instance together."
-            : "Doppel checks for Claude releases every six hours. Update in Claude, then rebuild your instances in Doppel."
+            : "Doppel checks Anthropic’s public Claude downloads every six hours. After updating Claude, rebuild your instances in Doppel."
         return BadgeRow(badge: StatusBadge(symbol: app == .chatgpt ? "arrow.down" : "arrow.triangle.2.circlepath",
                                            color: app == .chatgpt ? .blue : Design.claude,
                                            muted: update == nil),
@@ -160,7 +160,11 @@ struct SettingsView: View {
                 value = update.state == .staleInstances ? "\(installed?.version ?? update.currentVersion), rebuild needed"
                     : "\(installed?.version ?? update.currentVersion) → \(update.targetVersion)"
             } else if let installed {
-                value = store.upToDateApps.contains(app) ? "\(installed.version), up to date" : installed.version
+                if store.upToDateApps.contains(app) {
+                    value = app == .claude ? "\(installed.version), no newer public download" : "\(installed.version), up to date"
+                } else {
+                    value = installed.version
+                }
             } else {
                 value = "Not checked"
             }

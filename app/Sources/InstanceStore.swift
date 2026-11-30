@@ -676,7 +676,11 @@ final class InstanceStore: ObservableObject {
         switch update.state {
         case .available:
             if app == .claude {
-                if !NSWorkspace.shared.open(URL(fileURLWithPath: app.path)) {
+                if let url = update.claudeDownloadURL {
+                    if !NSWorkspace.shared.open(url) {
+                        report("Could not open the Claude download.", for: "update-check-claude")
+                    }
+                } else if !NSWorkspace.shared.open(URL(fileURLWithPath: app.path)) {
                     report("Could not open Claude. Open it from Applications and choose Check for Updates.",
                            for: "update-check-claude")
                 }
