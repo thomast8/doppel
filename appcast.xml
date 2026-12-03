@@ -6,6 +6,19 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.5</title>
+            <pubDate>Thu, 03 Dec 2026 16:24:18 +0000</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>50</sparkle:version>
+            <sparkle:shortVersionString>2.3.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.5
+
+Doppel can now install Claude Desktop 18.21953.0. Extra updater policy reads no longer block an update when Doppel can still verify the guards it uses to manage updates.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.5/Doppel-2.3.5-macOS.zip" length="8744251" type="application/octet-stream" sparkle:edSignature="h81AmPApTTZ34GDSO6pBeYcgYyPuz/rESlf9VogllRBrcmtM/2idTgUMwWsFbbmQzhKHC0l0cTAz6PQfp0+gCA=="/>
+        </item>
+        <item>
             <title>2.3.4</title>
             <pubDate>Mon, 30 Nov 2026 11:51:56 +0000</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -32,19 +45,6 @@ Doppel now checks Anthropic’s public Claude downloads. To see early builds, tu
 Managed instances can also be rebuilt from Claude Desktop 8.19396.0.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.3/Doppel-2.3.3-macOS.zip" length="8751898" type="application/octet-stream" sparkle:edSignature="6O0AHl6axScRJpmEmnjnvd629CKbVTaPYphdFtIkmaTAhlT4PLv+x8DgAi9lv2U4/Y7wNg/x2WjQJz7wlZf8Bw=="/>
-        </item>
-        <item>
-            <title>2.3.2</title>
-            <pubDate>Fri, 20 Nov 2026 20:55:59 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>47</sparkle:version>
-            <sparkle:shortVersionString>2.3.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.2
-
-Doppel can rebuild managed instances from Claude Desktop 6.28899.2. If Doppel previously reported that this Claude build was incompatible, open Doppel, choose **Check now**, then choose **Rebuild**.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.2/Doppel-2.3.2-macOS.zip" length="8739355" type="application/octet-stream" sparkle:edSignature="GWDteJMqWdaH3fxIKr/HesLBJDupAKjDkKjBjuq809cjqAOiiQDNGajKNcQeJtxP1g3E9L3o3d/cqZ/s4LA9AQ=="/>
         </item>
     </channel>
 </rss>
