@@ -392,6 +392,36 @@ or adoption. Status compares that stored assignment with the live official
 process: a normal Dock launch using a different managed profile is shown as an
 assignment mismatch rather than being reported as the stored owner.
 
+### Use an existing Claude profile for project device access
+
+Quit the profile's clone, then run the following from a checkout of Doppel.
+If Doppel asks for a rebuild, run `bin/doppel --app claude rebuild "Claude Veridue"`
+to install the matching launcher and quit the clone if it opens.
+
+```sh
+bin/doppel --app claude engine assign "Claude Veridue"
+bin/doppel --app claude launch "Claude Veridue"
+bin/doppel --app claude engine status
+```
+
+The official Claude app opens the profile's existing desktop data and Claude Code
+configuration. You can test device access from a project with the account already
+signed in. If Claude requests sign-in, quit other official Claude windows first so
+macOS delivers the callback to this one. To switch back, quit this window and run
+`bin/doppel --app claude engine release`.
+
+**Limitations.** Official Claude windows share the vendor's Dock and URL identity,
+macOS privacy permissions, Keychain access groups and app-group services. Each
+profile still has its own data directories. Doppel assigns one profile at a time.
+Two accounts registering the same Mac with its shared hardware key is unverified.
+
+Claude has no documented per-launch switch to disable its desktop updater. To prevent
+in-place updates, administrators can set the Boolean `disableAutoUpdates` policy for
+`com.anthropic.claudefordesktop` and schedule updates after all official Claude
+windows have closed. This applies to ordinary Claude launches too. Doppel leaves
+the policy under administrator control.
+[Anthropic's macOS configuration guide](https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop)
+
 ### Permissions for managed apps
 
 macOS grants privacy permissions to each app identity separately. A new Doppel
@@ -635,6 +665,11 @@ Keep the private key in a keychain you lock; any process running as you can
 otherwise ask `codesign` to sign with it.
 
 ## Honest limitations
+
+For Claude project device access, the official engine shares Claude's system
+identity and services across profiles. [See the Claude launch instructions and
+updater policy](#use-an-existing-claude-profile-for-project-device-access).
+
 
 A fuller account of what Doppel protects, what it does not, and where a clone is
 genuinely weaker than the app it was copied from is in
