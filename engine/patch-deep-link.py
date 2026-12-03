@@ -913,15 +913,43 @@ CLAUDE_AUTH = re.compile(
 CLAUDE_AUTH_MARKER = b't=globalThis.doppelClaude.prepareLogin(t);'
 CLAUDE_UPDATE_MARKER = b'(true/*Doppel: updates managed*/)'
 CLAUDE_UPDATE = re.compile(rb'(?<![\w$.])[\w$]+(?:\.[\w$]+)*\(\)\.autoUpdate\.disabled\b')
-# The legacy layout has 15 updater policy reads. Claude 5.1231.2 has 18.
-# Claude 6.28899.2 adds an updater policy check before calling checkForUpdates.
-# Claude 8.19396.0 also gates the updater’s low-data hold checks.
-CLAUDE_UPDATE_COUNTS = (15, 18, 19, 20)
+# Check the branches that stop a download check, a manual check, and a
+# staged restart. Extra policy reads (for example in telemetry) are harmless.
+_CLAUDE_MANAGED_IF = rb'(?<![\w$.])if\(' + re.escape(CLAUDE_UPDATE_MARKER) + rb'\)'
+_CLAUDE_LOGGER = rb'[\w$]+(?:\.[\w$]+)*'
+CLAUDE_UPDATER_GUARDS = {
+    'download check': re.compile(
+        _CLAUDE_MANAGED_IF + rb'return ' + _CLAUDE_LOGGER
+        + rb'\("\[updater\] Skipping update check: auto-updates disabled by enterprise policy"\)'
+    ),
+    'manual check': re.compile(
+        _CLAUDE_MANAGED_IF + rb'\{' + _CLAUDE_LOGGER
+        + rb'\("\[updater\] manual check skipped: enterprise policy"\);return\}'
+    ),
+    'staged restart': re.compile(
+        _CLAUDE_MANAGED_IF + rb'\{' + _CLAUDE_LOGGER
+        + rb'\("auto-updates disabled by enterprise policy"\);return\}'
+    ),
+}
+
+
+def claude_updater_guards(data: bytes) -> set[str]:
+    return {name for name, pattern in CLAUDE_UPDATER_GUARDS.items() if pattern.search(data)}
+
+
+def require_claude_updater_guards(guards: set[str], update_sites: int) -> None:
+    missing = CLAUDE_UPDATER_GUARDS.keys() - guards
+    if missing:
+        raise PatchError(
+            f'Claude updater patch is missing guards for {", ".join(sorted(missing))} '
+            f'({update_sites} recognized updater policy reads)'
+        )
 
 
 def verify_claude(path: Path) -> str:
     archive = read_archive(path)
     counts = [0, 0, 0]
+    guards: set[str] = set()
     for member in members(archive):
         if not member.path.startswith('.vite/build/index') or not member.path.endswith('.js'):
             continue
@@ -932,9 +960,12 @@ def verify_claude(path: Path) -> str:
                  (CLAUDE_BOOTSTRAP, CLAUDE_AUTH_MARKER, CLAUDE_UPDATE_MARKER)]
         if any(found):
             verify_member_integrity(member.entry, data)
+        if found[2]:
+            guards.update(claude_updater_guards(data))
         counts = [total + value for total, value in zip(counts, found)]
-    if counts[:2] != [1, 1] or counts[2] not in CLAUDE_UPDATE_COUNTS:
-        raise PatchError('Claude profile, authentication or updater patch is incomplete')
+    if counts[:2] != [1, 1]:
+        raise PatchError('Claude profile or authentication patch is incomplete')
+    require_claude_updater_guards(guards, counts[2])
     return digest(archive.header_json)
 
 
@@ -942,6 +973,7 @@ def patch_claude(path: Path) -> str:
     archive = read_archive(path)
     replacements = []
     auth_sites = update_sites = bootstrap_sites = 0
+    guards: set[str] = set()
     for member in members(archive):
         if not member.path.startswith('.vite/build/index') or not member.path.endswith('.js'):
             continue
@@ -956,12 +988,15 @@ def patch_claude(path: Path) -> str:
         auth_sites += count
         data, count = CLAUDE_UPDATE.subn(CLAUDE_UPDATE_MARKER, data)
         update_sites += count
+        if count:
+            guards.update(claude_updater_guards(data))
         if data != original:
             verify_member_integrity(member.entry, original)
             replacements.append((member.path, data))
     # Fail closed when the vendor changes the control points we have qualified.
-    if (bootstrap_sites, auth_sites) != (1, 1) or update_sites not in CLAUDE_UPDATE_COUNTS:
-        raise PatchError('This Claude build has unsupported profile, authentication or updater controls')
+    if (bootstrap_sites, auth_sites) != (1, 1):
+        raise PatchError('This Claude build has unsupported profile or authentication controls')
+    require_claude_updater_guards(guards, update_sites)
     for name, data in replacements:
         archive = read_archive(path)
         member = next(item for item in members(archive) if item.path == name)
