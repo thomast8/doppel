@@ -34,7 +34,7 @@ struct InstanceDetailView: View {
                 }
             } footer: {
                 footnote(instance.usesBuiltInBrowser
-                         ? "Official ChatGPT uses its own macOS permissions. These apply after switching back to the Doppel engine."
+                         ? "Official \(instance.appKind.label) uses its own macOS permissions. These apply after switching back to the Doppel engine."
                          : "Each instance asks macOS on its own. Optional ones can wait until a feature needs them.")
             }
 
