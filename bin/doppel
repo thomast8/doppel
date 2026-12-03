@@ -672,7 +672,6 @@ iab_slot_slug() {
 }
 
 instance_uses_vendor_engine() {
-    [[ "$DOPPEL_APP_KIND" == chatgpt ]] || return 1
     local dir="$1" assigned
     assigned="$(iab_slot_slug)"
     [[ -n "$assigned" && "${dir:t}" == "$assigned" ]]
@@ -911,6 +910,12 @@ any_chatgpt_process_uses_profile() {
     local dir="$1" profile_root candidates pid command
     profile_root="$(config_value "$dir" DOPPEL_PROFILE_ROOT)"
     [[ -n "$profile_root" ]] || return 1
+    # A manual Claude launch can have extra arguments or a symlinked profile.
+    # The network helper holds this file while the session is active.
+    if [[ "$DOPPEL_APP_KIND" == claude && -f "$profile_root/Cookies" ]] &&
+       /usr/sbin/lsof -t "$profile_root/Cookies" >/dev/null 2>&1; then
+        return 0
+    fi
     candidates="$(chatgpt_process_candidates)"
     for pid in ${(f)candidates}; do
         [[ "$pid" == <1-> ]] || continue
@@ -978,7 +983,7 @@ vendor_runtime_snapshot() {
     vendor_pids="$(vendor_main_pids)"
     if (( matches == 0 )); then
         if [[ -n "$vendor_pids" ]]; then
-            printf 'unmanaged\t\tChatGPT\t%s\n' "${(j: :)${(f)vendor_pids}}"
+            printf 'unmanaged\t\t%s\t%s\n' "$VENDOR_LABEL" "${(j: :)${(f)vendor_pids}}"
         else
             print -r -- "none"
         fi
@@ -1041,7 +1046,7 @@ iab_runtime_pid_for() {
     [[ -r "$IAB_RUNTIME_FILE" ]] || return 1
     IFS=$'\t' read -r slug pid started build extra < "$IAB_RUNTIME_FILE" || return 1
     [[ -z "$extra" && "$slug" == "${dir:t}" && "$pid" == <1-> && \
-       ${#started} -eq 64 && "$started" != *[^a-f0-9]* && "$build" == <1-> ]] || return 1
+       ${#started} -eq 64 && "$started" != *[^a-f0-9]* && -n "$build" ]] && valid_source_build "$build" || return 1
     current_build="$(primary_version)"
     [[ "$build" == "$current_build" ]] || return 1
     actual_start="$(process_start_fingerprint "$pid" 2>/dev/null || true)"
@@ -1116,8 +1121,8 @@ require_vendor_compatible_profile() {
     source_build="$(/usr/bin/plutil -extract DoppelSourceBundleVersion raw \
         "$app/Contents/Info.plist" 2>/dev/null || true)"
     official_build="$(primary_version)"
-    [[ "$source_build" == "$official_build" && "$official_build" == <1-> ]] || \
-        die "'$name' was built from ChatGPT ${source_build:-unknown}, but the official engine is $official_build. Rebuild the profile first so Electron never opens it with a mismatched version."
+    [[ "$source_build" == "$official_build" && -n "$official_build" ]] && valid_source_build "$official_build" || \
+        die "'$name' was built from $VENDOR_LABEL ${source_build:-unknown}, but the official engine is $official_build. Rebuild the profile first so Electron never opens it with a mismatched version."
 }
 
 require_compatible_transparent_router_profile() {
@@ -1158,7 +1163,7 @@ launch_vendor_instance() {
     local dir="$1"
     shift
     local name app profile_root codex_home vendor_pid official_build scheme arg user_name temp_root
-    local -a forwarded_args clean_environment
+    local -a forwarded_args clean_environment vendor_environment launch_args
     name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
     app="$(app_path_for "$dir")"
     profile_root="$(config_value "$dir" DOPPEL_PROFILE_ROOT)"
@@ -1168,6 +1173,10 @@ launch_vendor_instance() {
         # The clone owns its custom callback scheme, while the untouched app
         # owns codex://. Preserve a routed OAuth/deep link by translating only
         # that scheme prefix; every other launch argument is forwarded intact.
+        [[ "$DOPPEL_APP_KIND" == claude && "$arg" == -psn_* ]] && continue
+        if [[ "$DOPPEL_APP_KIND" == claude && "$arg" == -* ]]; then
+            die "Claude official engine accepts documents and links only."
+        fi
         if [[ -n "$scheme" && "$arg" == "$scheme://"* ]]; then
             forwarded_args+=("$PRIMARY_SCHEME://${arg#*://}")
         else
@@ -1176,8 +1185,9 @@ launch_vendor_instance() {
     done
 
     validate_vendor_app "$PRIMARY_APP" || \
-        die "the official ChatGPT engine is missing or is not valid OpenAI-signed code"
+        die "the official $VENDOR_LABEL engine is missing or failed vendor signature validation"
     require_transparent_router_profile "$dir"
+    require_claude_auth_idle
     # Never terminate an app merely because the user selected Launch. A profile
     # lock shared by the clone and vendor runtimes risks Chromium corruption;
     # the refusal tells the user exactly which app must be closed first.
@@ -1185,10 +1195,19 @@ launch_vendor_instance() {
         die "'$name' is already running through its Doppel engine. Quit that window, then launch it again to use the official engine."
 
     if any_chatgpt_process_uses_profile "$dir" && ! vendor_instance_is_running "$dir"; then
-        die "'$name''s Electron profile is already open through another ChatGPT app. Quit that window before using the official engine."
+        die "'$name''s Electron profile is already open through another $VENDOR_LABEL app. Quit that window before using the official engine."
     fi
 
     if vendor_instance_is_running "$dir"; then
+        if [[ "$DOPPEL_APP_KIND" == claude ]] && other_vendor_engine_is_running "$dir"; then
+            (( ${#forwarded_args} == 0 )) || die "Several official Claude windows are open. Open this link from the intended window."
+            vendor_pid="$(iab_runtime_pid_for "$dir")" || die "Claude exited before its window could be activated."
+            /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(args) {
+                return $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(args[0])).activateWithOptions(2);
+            }' "$vendor_pid" 2>/dev/null | /usr/bin/grep -qx true || die "Could not activate the official Claude window for '$name'."
+            print -r -- "already running with official engine: $name"
+            return 0
+        fi
         /usr/bin/open "$PRIMARY_APP" >/dev/null 2>&1 || true
         for arg in $forwarded_args; do
             [[ "$arg" == -psn_* ]] && continue
@@ -1200,8 +1219,15 @@ launch_vendor_instance() {
         print -r -- "already running with official engine: $name"
         return 0
     fi
-    other_vendor_engine_is_running "$dir" && \
-        die "the official ChatGPT engine is already running for another profile. Quit that ChatGPT window before launching '$name'."
+    if other_vendor_engine_is_running "$dir"; then
+        [[ "$DOPPEL_APP_KIND" == claude ]] || die "the official ChatGPT engine is already running for another profile. Quit that ChatGPT window before launching '$name'."
+        local advice="Another official Claude window is open. If this profile asks you to sign in, quit the other official Claude first so the callback reaches this window."
+        if [[ -n "$IAB_IN_PLACE_LAUNCH_PID" ]]; then
+            /usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Claude sign-in"' -e 'end run' "$advice" >/dev/null 2>&1 || true
+        else
+            print -u2 -r -- "$advice"
+        fi
+    fi
 
     # CODEX_HOME must exist before Codex starts. A private umask applies only
     # to newly created profile roots; existing account data is left untouched.
@@ -1219,6 +1245,10 @@ launch_vendor_instance() {
         [[ "$dry_run_delay" == (0|1|2|3|4|5) ]] || \
             die "the development IAB dry-run delay must be between 0 and 5 seconds"
         (( dry_run_delay > 0 )) && /bin/sleep "$dry_run_delay"
+        if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+            printf 'vendor-launch\t%s\t%s\t%s\t%s\n' "$PRIMARY_APP" "$profile_root" "$codex_home" "vendor-update-policy"
+            return 0
+        fi
         printf 'vendor-launch\t%s\t%s\t%s\t%s\n' \
             "$PRIMARY_APP" "$profile_root" "$codex_home" "sparkle-disabled"
         return 0
@@ -1239,12 +1269,17 @@ launch_vendor_instance() {
     # execution state, and dropping it would break private Git remotes inside
     # the otherwise official profile.
     [[ -n "${SSH_AUTH_SOCK:-}" ]] && clean_environment+=("SSH_AUTH_SOCK=$SSH_AUTH_SOCK")
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        vendor_environment=(--env "CLAUDE_CONFIG_DIR=$codex_home")
+        launch_args=("${forwarded_args[@]}" "--user-data-dir=$profile_root")
+    else
+        launch_args=("--user-data-dir=$profile_root" "${forwarded_args[@]}")
+        vendor_environment=(--env "CODEX_HOME=$codex_home" --env "CODEX_ELECTRON_USER_DATA_PATH=$profile_root" --env "CODEX_SPARKLE_ENABLED=false")
+    fi
     /usr/bin/env -i "$clean_environment[@]" \
         /usr/bin/open -n \
-            --env "CODEX_HOME=$codex_home" \
-            --env "CODEX_ELECTRON_USER_DATA_PATH=$profile_root" \
-            --env "CODEX_SPARKLE_ENABLED=false" \
-            -a "$PRIMARY_APP" --args "--user-data-dir=$profile_root" "$forwarded_args[@]" >/dev/null || \
+            "${vendor_environment[@]}" \
+            -a "$PRIMARY_APP" --args "${launch_args[@]}" >/dev/null || \
         die "the official ChatGPT engine could not be launched for '$name'"
     vendor_pid="$(wait_for_vendor_profile_pid "$dir")" || \
         die "the official ChatGPT engine opened but did not adopt '$name''s profile"
@@ -1430,6 +1465,25 @@ cmd_route_launch_in_place() {
 
 cmd_browser_assign() {
     local quit_running=0
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        [[ $# -eq 1 && "$1" != -* ]] || die "usage: doppel --app claude engine assign <name>"
+        local dir slug previous
+        dir="$(instance_dir_for "$1")"
+        validate_vendor_app "$PRIMARY_APP" || die "official Claude failed vendor signature validation"
+        require_transparent_router_profile "$dir"
+        slug="$(iab_slot_slug)"
+        if [[ -n "$slug" && "$slug" != "${dir:t}" ]]; then
+            previous="$INSTANCES_ROOT/$slug"
+            require_vendor_compatible_profile "$previous"
+            any_chatgpt_process_uses_profile "$previous" && die "Quit the previously assigned Claude profile before switching."
+        fi
+        if clone_instance_is_running "$dir" || any_chatgpt_process_uses_profile "$dir"; then
+            die "Quit the Claude window using this profile before assigning the official engine."
+        fi
+        write_iab_slot "${dir:t}"
+        print -r -- "official engine assigned to: $(config_value "$dir" DOPPEL_DISPLAY_NAME)"
+        return 0
+    fi
     if [[ "${1:-}" == "--quit-running" ]]; then
         quit_running=1
         shift
@@ -1441,7 +1495,7 @@ cmd_browser_assign() {
     dir="$(instance_dir_for "$1")"
     name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
     validate_vendor_app "$PRIMARY_APP" || \
-        die "the official ChatGPT engine is missing or is not valid OpenAI-signed code"
+        die "the official $VENDOR_LABEL engine is missing or failed vendor signature validation"
     target_vendor_pids="$(raw_vendor_profile_pids "$dir")"
     if [[ -n "$target_vendor_pids" ]]; then
         # Adoption does not execute the fallback router: the verified official
@@ -1546,6 +1600,7 @@ cmd_browser_assign() {
 }
 
 cmd_browser_release() {
+    [[ "$DOPPEL_APP_KIND" != claude || $# -eq 0 ]] || die "usage: doppel --app claude engine release"
     local quit_running=0 was_running=0
     if [[ "${1:-}" == "--quit-running" ]]; then
         quit_running=1; shift
@@ -1566,7 +1621,7 @@ cmd_browser_release() {
     name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
     require_vendor_compatible_profile "$dir"
     if any_chatgpt_process_uses_profile "$dir"; then
-        (( quit_running )) || die "'$name' is using a ChatGPT engine. Quit it before releasing the official engine."
+        (( quit_running )) || die "'$name' is using a $VENDOR_LABEL engine. Quit it before releasing the official engine."
         if clone_instance_is_running "$dir"; then
             quit_instance "$(app_path_for "$dir")" "$(config_value "$dir" DOPPEL_BUNDLE_ID)" "$name"
         elif vendor_instance_is_running "$dir"; then
@@ -1600,9 +1655,9 @@ cmd_browser_status() {
                 printf 'unassigned\t%s\t%s\t%s\n' "$runtime_kind" "$runtime_slug" "$runtime_name"
             fi
         elif [[ "$runtime_kind" == "managed" ]]; then
-            print -r -- "Official engine: not assigned; official ChatGPT is currently using $runtime_name"
+            print -r -- "Official engine: not assigned; official $VENDOR_LABEL is currently using $runtime_name"
         elif [[ "$runtime_kind" != "none" ]]; then
-            print -r -- "Official engine: not assigned; another official ChatGPT process is running ($runtime_name)"
+            print -r -- "Official engine: not assigned; another official $VENDOR_LABEL process is running ($runtime_name)"
         else
             print -r -- "Official engine: not assigned"
         fi
@@ -1610,7 +1665,15 @@ cmd_browser_status() {
     fi
     dir="$INSTANCES_ROOT/$slug"
     name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
-    if [[ "$runtime_kind" != "none" && \
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        if vendor_instance_is_running "$dir"; then
+            state="running"
+        elif [[ -n "$(raw_vendor_profile_pids "$dir")" ]]; then
+            state="untracked"
+        else
+            state="stopped"
+        fi
+    elif [[ "$runtime_kind" != "none" && \
           ( "$runtime_kind" != "managed" || "$runtime_slug" != "$slug" ) ]]; then
         state="conflict"
     elif vendor_instance_is_running "$dir"; then
@@ -1626,7 +1689,7 @@ cmd_browser_status() {
             "$slug" "$name" "$state" "$signature" "$PRIMARY_APP" \
             "$runtime_kind" "$runtime_slug" "$runtime_name"
     elif [[ "$state" == "conflict" ]]; then
-        print -r -- "Official engine: assigned to $name, but official ChatGPT is currently using $runtime_name"
+        print -r -- "Official engine: assigned to $name, but official $VENDOR_LABEL is currently using $runtime_name"
     elif [[ "$state" == "untracked" ]]; then
         print -r -- "Official engine: $name (running outside Doppel; official engine signature $signature)"
     else
@@ -2772,6 +2835,10 @@ plan_vendor_update_restart() {
 # handed back for every call site to re-check.
 decide_vendor_update_restart() {
     if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        local assigned="$(iab_slot_slug)"
+        if [[ -n "$assigned" && -n "$(raw_vendor_profile_pids "$INSTANCES_ROOT/$assigned")" ]]; then
+            die "Quit the official Claude window using the assigned profile before updating."
+        fi
         vendor_kind=none
         if bundle_app_is_running "$PRIMARY_APP"; then
             vendor_kind=bare
@@ -3069,7 +3136,7 @@ launch_clone_instance() {
         return 0
     fi
     any_chatgpt_process_uses_profile "$dir" && \
-        die "'$name''s Electron profile is already open through another ChatGPT app. Quit that window before launching its Doppel engine."
+        die "'$name''s Electron profile is already open through another $VENDOR_LABEL app. Quit that window before launching its Doppel engine."
     [[ -d "$app" ]] || die "instance app not installed at $app; run: doppel rebuild '$name'"
     auto_import_claude_history "$dir"
     if [[ -n "$IAB_IN_PLACE_LAUNCH_PID" ]]; then
@@ -4394,7 +4461,7 @@ fi
 
 if [[ "$DOPPEL_APP_KIND" == claude ]]; then
     case "${1:-}" in
-        engine|browser|micro|native-tools|remote)
+        browser|micro|native-tools|remote)
             die "This command is only available for ChatGPT." ;;
     esac
 fi

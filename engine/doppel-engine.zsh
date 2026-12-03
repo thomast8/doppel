@@ -1087,7 +1087,7 @@ launch_instance() {
     # just to raise a window. The worst a lost race costs is starting the app
     # that was holding this profile a moment earlier.
     if (( ! authorized_clone )) && [[ "${DOPPEL_INSTALL_ONLY:-0}" != "1" ]] && \
-       ! launch_carries_arguments "$@" && primary_holds_profile; then
+       [[ "$DOPPEL_APP_KIND" != claude ]] && ! launch_carries_arguments "$@" && primary_holds_profile; then
         log_message "Profile already open in the official app; activating it"
         if [[ "${DOPPEL_DEV:-0}" == "1" && "${DOPPEL_IAB_DRY_RUN:-0}" == "1" ]]; then
             printf 'activated-existing\t%s\n' "$PRIMARY_APP"

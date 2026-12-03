@@ -61,6 +61,7 @@ final class InstanceStore: ObservableObject {
     @Published var checkingForUpdates = false
     @Published var permissionStatuses: [PermissionIssue] = []
     @Published var checkingPermissions = false
+    @Published var runningClaudeEngineID: String?
     @Published var nativeToolsStatus: NativeToolsStatus?
     @Published var checkingNativeTools = false
     @Published var creatorMicroOwnerID: String?
@@ -112,6 +113,7 @@ final class InstanceStore: ObservableObject {
     /// says nothing about the profile; the native-tools receipt does.
     func isRunning(_ instance: Instance) -> Bool {
         if instance.usesBuiltInBrowser {
+            if instance.appKind == .claude { return instance.id == runningClaudeEngineID }
             guard let status = nativeToolsStatus else { return false }
             return status.inAppBrowserRunning && status.inAppBrowserInstanceID == instance.id
         }
@@ -133,7 +135,12 @@ final class InstanceStore: ObservableObject {
     }
 
     private func refreshRunningApps() {
+        let previous = runningAppPaths
         runningAppPaths = NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.path }
+        if previous.filter({ $0 == InstanceApp.claude.path }).count != runningAppPaths.filter({ $0 == InstanceApp.claude.path }).count,
+           instances.contains(where: { $0.appKind == .claude && $0.engine == .vendor }) {
+            checkNativeTools()
+        }
     }
 
     private func observeRunningApps() {
@@ -507,12 +514,20 @@ final class InstanceStore: ObservableObject {
     func checkNativeTools() {
         guard !checkingNativeTools, let cli = discoveredCLI else { return }
         checkingNativeTools = true
+        let checkClaude = instances.contains { $0.appKind == .claude && $0.engine == .vendor }
         Task.detached { [weak self] in
             let result = Self.runProcess(
                 cli: cli, arguments: ["native-tools", "status", "--porcelain"])
+            let claudeID: String?
+            if checkClaude, case .success(let row) = Self.runProcess(cli: cli, arguments: ["--app", "claude", "engine", "status", "--porcelain"]) {
+                claudeID = Self.runningClaudeID(row)
+            } else {
+                claudeID = nil
+            }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.checkingNativeTools = false
+                self.runningClaudeEngineID = claudeID
                 switch result {
                 case .failure(let message):
                     self.report(message, for: "native-tools-status")
@@ -522,6 +537,13 @@ final class InstanceStore: ObservableObject {
                 }
             }
         }
+    }
+
+    nonisolated static func runningClaudeID(_ row: String) -> String? {
+        let fields = row.trimmingCharacters(in: .newlines).components(separatedBy: "\t")
+        guard fields.count >= 4, fields[0] == "assigned", !fields[1].isEmpty,
+              ["running", "untracked"].contains(fields[3]) else { return nil }
+        return InstanceApp.claude.instanceID(fields[1])
     }
 
     func repairNativeTools() {

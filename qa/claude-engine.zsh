@@ -21,6 +21,21 @@ print -r -- "QA artifacts retained at $WORK"
 /usr/bin/python3 "$REPO_ROOT/engine/patch-deep-link.py" --app claude verify "$APP/Contents/Resources/app.asar"
 "$APP/Contents/MacOS/Claude" --doppel-verify
 "$REPO_ROOT/bin/doppel" --app claude list --porcelain
+# Exercise the official engine using only the newly created disposable account.
+claude_cli() { "$REPO_ROOT/bin/doppel" --app claude "$@"; }
+claude_cli engine assign "$NAME"
+[[ "$(claude_cli engine status --porcelain)" == assigned$'\t'*$'\t'stopped$'\t'valid$'\t'* ]]
+claude_cli launch "$NAME"
+IFS=$'\t' read -r official_slug official_pid official_start official_build < "$DOPPEL_HOME/state/iab-engine-runtime"
+[[ "$official_pid" == <1-> && "$(/bin/ps -p "$official_pid" -o comm=)" == /Applications/Claude.app/Contents/MacOS/Claude ]]
+[[ "$(/bin/ps -p "$official_pid" -o command=)" == *"--user-data-dir=$WORK/profile" ]]
+[[ "$(claude_cli engine status --porcelain)" == assigned$'\t'*$'\t'running$'\t'valid$'\t'* ]]
+[[ "$(claude_cli launch "$NAME")" == "already running with official engine: $NAME" ]]
+if claude_cli engine release; then print -u2 -- "Released a running profile"; exit 1; fi
+/bin/kill -TERM "$official_pid"
+for attempt in {1..80}; do /bin/kill -0 "$official_pid" 2>/dev/null || break; sleep .25; done
+claude_cli engine release
+[[ "$(claude_cli engine status --porcelain)" == unassigned* ]]
 "$REPO_ROOT/bin/doppel" --app claude rebuild "$NAME"
 "$REPO_ROOT/bin/doppel" --app claude edit "$NAME" --rename "$NAME Renamed"
 [[ -d "$WORK/apps/$NAME Renamed.app" ]]
@@ -43,23 +58,27 @@ restore_callback() {
 }
 trap restore_callback EXIT
 wait_for_runtime() {
-    local pid="$1" app="$2" attempt
-    for attempt in {1..80}; do
-        [[ "$(/bin/ps -p "$pid" -o comm= 2>/dev/null)" == "$app/Contents/MacOS/Claude.real" && ! -d "$DOPPEL_HOME/state/IABCoordinator.lock" ]] && return 0
+    local pid="$1" app="$2" profile="$3" attempt
+    for attempt in {1..120}; do
+        if [[ "$(/bin/ps -p "$pid" -o comm= 2>/dev/null)" == "$app/Contents/MacOS/Claude.real" && ! -d "$DOPPEL_HOME/state/IABCoordinator.lock" ]] &&
+           /usr/bin/grep -q 'at app-ready:' "$profile/Logs/main.log" 2>/dev/null; then
+            return 0
+        fi
         /bin/kill -0 "$pid" 2>/dev/null || { print -u2 -- "Claude runtime exited before adoption"; return 1; }
         sleep .25
     done
     print -u2 -- "Claude runtime adoption timed out"
     return 1
 }
-"$FIRST_APP/Contents/MacOS/Claude" > "$WORK/first-launch.log" 2>&1 &
+# Use only disposable credentials and wait for Electron startup before exercising sign-in.
+"$FIRST_APP/Contents/MacOS/Claude" --use-mock-keychain > "$WORK/first-launch.log" 2>&1 &
 FIRST_PID=$!
 TEST_PIDS+=($FIRST_PID)
-wait_for_runtime "$FIRST_PID" "$FIRST_APP"
-"$SECOND_APP/Contents/MacOS/Claude" > "$WORK/second-launch.log" 2>&1 &
+wait_for_runtime "$FIRST_PID" "$FIRST_APP" "$WORK/profile"
+"$SECOND_APP/Contents/MacOS/Claude" --use-mock-keychain > "$WORK/second-launch.log" 2>&1 &
 SECOND_PID=$!
 TEST_PIDS+=($SECOND_PID)
-wait_for_runtime "$SECOND_PID" "$SECOND_APP"
+wait_for_runtime "$SECOND_PID" "$SECOND_APP" "$WORK/profile-b"
 FIRST_SLUG="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["slug"])' "$FIRST_APP/Contents/Resources/Doppel/claude.json")"
 SECOND_SLUG="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["slug"])' "$SECOND_APP/Contents/Resources/Doppel/claude.json")"
 "$REPO_ROOT/bin/doppel" --app claude __auth-claim "$FIRST_SLUG" "$FIRST_PID"

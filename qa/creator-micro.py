@@ -161,6 +161,8 @@ set -eu
 INSTANCES_ROOT="$QA_ROOT/instances"
 CODEX_MICRO_OWNER_FILE="$QA_ROOT/state/owner"
 IAB_SLOT_FILE="$QA_ROOT/state/browser"
+DOPPEL_APP_KIND=chatgpt
+VENDOR_LABEL=ChatGPT
 PRIMARY_APP=official
 PRIMARY_BUNDLE_ID=official
 mkdir -p "$INSTANCES_ROOT/old" "$INSTANCES_ROOT/new" "$QA_ROOT/state"
@@ -249,4 +251,11 @@ lifecycle("cmd_browser_release", browser="old", vendor=("old",), success=False, 
 lifecycle("cmd_browser_release --quit-running", browser="old", vendor=("old",), refuse="official",
           success=False, events=("quit:official",), expected_browser="old")
 lifecycle("cmd_browser_release --quit-running", browser="old")
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", running=("new",), success=False)
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("new",), success=False)
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("old",), browser="old",
+          success=False, expected_browser="old")
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("other",), expected_browser="new")
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_release --quit-running", vendor=("old",), browser="old",
+          success=False, expected_browser="old")
 print("Automatic restart lifecycle QA passed")

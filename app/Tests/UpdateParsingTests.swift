@@ -21,6 +21,19 @@ final class UpdateParsingTests: XCTestCase {
         XCTAssertFalse(claude.usesBuiltInBrowser)
     }
 
+    @MainActor
+    func testOfficialClaudeActivityUsesItsOwnProfileStatus() {
+        let store = InstanceStore(testingWithoutStartup: true)
+        let row = "personal\tPersonal\t/Applications/Personal.app\tinstalled\t\tvendor"
+        let claude = InstanceStore.parsePorcelain(row, appKind: .claude)[0]
+        for state in ["running", "untracked", "stopped"] {
+            store.runningClaudeEngineID = InstanceStore.runningClaudeID("assigned\tpersonal\tPersonal\t" + state)
+            XCTAssertEqual(store.isRunning(claude), state != "stopped")
+            XCTAssertFalse(store.isRunning(InstanceStore.parsePorcelain(row)[0]))
+        }
+        XCTAssertNil(InstanceStore.runningClaudeID("unassigned\tmanaged\tpersonal\tPersonal"))
+    }
+
     func testAgentHomeFieldIsOptionalAndPreservesDelimiterCharacters() {
         let row = "one\tOne\t/Applications/One.app\tinstalled\t\tclone"
         XCTAssertNil(InstanceStore.parsePorcelain(row).first?.agentHome)
