@@ -151,14 +151,31 @@ fi
 
 # The runtime root moves, the plugin marketplace copy beneath it does not: the
 # Codex CLI only trusts that copy at the real ~/.cache path.
-RUNTIME_ROOTS="$(count_marker '\(process\.env\.DOPPEL_CODEX_RUNTIMES_ROOT\|\|[A-Za-z_$][A-Za-z0-9_$]*\.default\.join\([A-Za-z_$][A-Za-z0-9_$]*\.default\.homedir\(\),`\.cache`,`codex-runtimes`\)\)' regex)"
-RUNTIME_MARKERS="$(count_marker 'DOPPEL_CODEX_RUNTIMES_ROOT')"
-PLUGIN_COPIES="$(count_marker 'homedir\(\),`\.cache`,`codex-runtimes`,[A-Za-z_$][A-Za-z0-9_$.]*,`plugins`' regex)"
-if [[ "$RUNTIME_ROOTS" == "4" && "$RUNTIME_MARKERS" == "4" && "$PLUGIN_COPIES" == "1" ]]; then
+# Compare the same expressions across the installed and patched archives.
+# Vendor builds use either imported modules or accessors and can add new sites.
+if DETAIL="$(/usr/bin/python3 - "$PRIMARY_ASAR" "$TEST_ASAR" <<'PYROOTS'
+from collections import Counter
+from pathlib import Path
+import re, sys
+
+primary, clone = (Path(name).read_bytes() for name in sys.argv[1:])
+module = rb"[A-Za-z_$][A-Za-z0-9_$]*(?:\.default|\(\))"
+base = rb"(?<![A-Za-z0-9_$.])" + module + rb'\.join\(' + module + rb'\.homedir\(\),["`]\.cache["`],["`]codex-runtimes["`]'
+roots = re.compile(base + rb"\)")
+plugins = re.compile(base + rb',(?:[A-Za-z_$][A-Za-z0-9_$.]*|["`]codex-primary-runtime["`]),["`]plugins["`]')
+prefix = b"(process.env.DOPPEL_CODEX_RUNTIMES_ROOT||"
+original = Counter(roots.findall(primary))
+wrapped = Counter(re.findall(re.escape(prefix) + b"(" + roots.pattern + rb")\)", clone))
+shared = Counter(plugins.findall(primary))
+count = sum(original.values())
+print(f"{count} vendor roots, {sum(wrapped.values())} wrapped, {sum(shared.values())} shared plugin paths")
+sys.exit(0 if count >= 4 and wrapped == original and clone.count(prefix) == count
+         and bool(shared) and Counter(plugins.findall(clone)) == shared else 1)
+PYROOTS
+)"; then
     pass "the clone keeps its own Codex runtime but the shared plugin copy"
 else
-    fail "the clone keeps its own Codex runtime but the shared plugin copy" \
-        "found $RUNTIME_ROOTS patched roots, $RUNTIME_MARKERS markers, $PLUGIN_COPIES plugin copies"
+    fail "the clone keeps its own Codex runtime but the shared plugin copy" "$DETAIL"
 fi
 
 # Everything above runs against whichever vendor build happens to be installed,
