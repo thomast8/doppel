@@ -522,7 +522,9 @@ final class InstanceStore: ObservableObject {
                 return
             }
             self.clearReport(for: "iab-slot")
-            if !running.isEmpty { self.launch(instance) }
+            // The confirmation promised to open it in official Claude, so open
+            // it even when its clone was closed when the switch started.
+            self.launch(instance)
         }
     }
 
