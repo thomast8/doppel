@@ -119,6 +119,17 @@ progress() {
     return 0
 }
 
+# Runs a long helper with its stdout in a file and returns its real status.
+# macOS can stop and resume a process while it runs (SIGSTOP, then SIGCONT), and
+# zsh reports a command substitution that saw the stop as status 17, the stop
+# signal, even when the helper then exits 0. A plain redirect waits for the
+# real exit, so a resumed helper no longer reads as a failure.
+run_to_file() {
+    local output="$1"
+    shift
+    "$@" > "$output"
+}
+
 fail_closed() {
     local message="$1"
     log_message "ERROR: $message"
@@ -592,11 +603,17 @@ build_instance() {
     # Keep launch-time registration instance-specific, but retain Google's
     # registered codex:// OAuth callback. The ASAR patch claims codex:// only
     # when this instance actually starts connector authorization.
-    local asar_hash
+    local asar_hash helper_output
     progress 45 "Patching account routing"
-    asar_hash="$(/usr/bin/python3 "$DEEP_LINK_PATCHER" --app "$DOPPEL_APP_KIND" patch \
-        "$target/Contents/Resources/app.asar")" || \
+    helper_output="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/doppel-patch.XXXXXXXX")" || \
+        fail_closed "Creating the ASAR patch workspace failed."
+    if ! run_to_file "$helper_output" /usr/bin/python3 "$DEEP_LINK_PATCHER" --app "$DOPPEL_APP_KIND" patch \
+        "$target/Contents/Resources/app.asar"; then
+        /bin/rm -f "$helper_output"
         fail_closed "Patching the instance OAuth callback routing failed."
+    fi
+    asar_hash="$(<"$helper_output")"
+    /bin/rm -f "$helper_output"
     (( ${#asar_hash} == 64 )) && [[ "$asar_hash" != *[^0-9a-f]* ]] || \
         fail_closed "The patched ASAR returned an invalid integrity hash."
     /usr/libexec/PlistBuddy -c \
@@ -607,10 +624,16 @@ build_instance() {
     # New Electron releases seal the integrity dictionary inside the framework
     # as well as in Info.plist. Refresh that digest without disabling validation.
     local framework="$target/Contents/Frameworks/$PRIMARY_FRAMEWORK.framework" digest_status
-    digest_status="$(/usr/bin/python3 "$DEEP_LINK_PATCHER" integrity \
+    helper_output="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/doppel-patch.XXXXXXXX")" || \
+        fail_closed "Creating the integrity digest workspace failed."
+    if ! run_to_file "$helper_output" /usr/bin/python3 "$DEEP_LINK_PATCHER" integrity \
         "$framework/$PRIMARY_FRAMEWORK" "$PRIMARY_APP/Contents/Info.plist" \
-        "$target/Contents/Info.plist")" || \
+        "$target/Contents/Info.plist"; then
+        /bin/rm -f "$helper_output"
         fail_closed "Updating Electron's framework integrity digest failed."
+    fi
+    digest_status="$(<"$helper_output")"
+    /bin/rm -f "$helper_output"
     if [[ "$digest_status" == "updated" ]]; then
         # Vendor helpers cannot load the now locally signed framework. Apply
         # the same filtered runtime entitlements as the clone's main process.

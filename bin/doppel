@@ -99,6 +99,18 @@ readonly QUIT_DIALOG_WAIT_SECONDS=120
 
 die() { print -u2 -r -- "doppel: $1"; exit 1 }
 
+# Runs a long helper with its stdout in a file and returns its real status.
+# macOS can stop and resume a process while it runs (SIGSTOP, then SIGCONT), and
+# zsh reports a command substitution that saw the stop as status 17, the stop
+# signal, even when the helper then exits 0. A plain redirect waits for the
+# real exit, so a resumed helper no longer reads as a failure.
+run_to_file() {
+    local output="$1"
+    shift
+    "$@" > "$output"
+}
+
+
 # Progress for the menu bar app, which sets DOPPEL_PROGRESS=1 and reads one
 # line per step from stderr: "doppel-progress<TAB>percent<TAB>label". Silent
 # otherwise, so terminal output and every porcelain format are unchanged.
@@ -3194,7 +3206,8 @@ precheck_patch_compat() {
         /bin/rm -rf "$scratch"
         die "copying app.asar for the compatibility check failed; nothing was changed"
     }
-    if ! output="$(/usr/bin/python3 "$ENGINE_SRC/patch-deep-link.py" --app "$DOPPEL_APP_KIND" patch "$scratch/app.asar" 2>&1 >/dev/null)"; then
+    if ! run_to_file /dev/null /usr/bin/python3 "$ENGINE_SRC/patch-deep-link.py" --app "$DOPPEL_APP_KIND" patch "$scratch/app.asar" 2>"$scratch/error"; then
+        output="$(<"$scratch/error")"
         /bin/rm -rf "$scratch"
         die "this $VENDOR_LABEL build is not compatible with Doppel yet (${output#patch-deep-link: }); nothing was changed and the current apps keep working"
     fi
