@@ -38,32 +38,38 @@ struct InstanceDetailView: View {
                          : "Each instance asks macOS on its own. Optional ones can wait until a feature needs them.")
             }
 
-            // The fallback engine and Remote Access are built on
-            // ChatGPT's own runtime; a Claude instance has neither.
-            if instance.appKind == .chatgpt {
-                Section {
-                    let locked = busy || (!instance.usesBuiltInBrowser && !store.primaryInstalled)
-                    HStack(spacing: 8) {
-                        ChoiceTile(badge: StatusBadge(symbol: "square.on.square", color: instance.tileColor),
-                                   title: "Doppel engine",
-                                   detail: "Recommended. Its own app, icon and data.",
-                                   color: instance.tileColor, selected: !instance.usesBuiltInBrowser) {
-                            if instance.usesBuiltInBrowser { store.releaseBuiltInBrowser() }
-                        }
-                        ChoiceTile(badge: StatusBadge(symbol: "lifepreserver", color: .purple),
-                                   title: "Official ChatGPT",
-                                   detail: "Fallback if an update breaks this clone. Same account and chats.",
-                                   color: .purple, selected: instance.usesBuiltInBrowser) {
-                            if !instance.usesBuiltInBrowser { store.assignBuiltInBrowser(to: instance) }
-                        }
+            Section {
+                let locked = busy || (!instance.usesBuiltInBrowser && !store.isInstalled(instance.appKind))
+                HStack(spacing: 8) {
+                    ChoiceTile(badge: StatusBadge(symbol: "square.on.square", color: instance.tileColor),
+                               title: "Doppel engine",
+                               detail: "Recommended. Its own app, icon and data.",
+                               color: instance.tileColor, selected: !instance.usesBuiltInBrowser) {
+                        if instance.usesBuiltInBrowser { store.releaseBuiltInBrowser(for: instance.appKind) }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 4)
-                    .disabled(locked)
-                } header: {
-                    Text("Engine")
+                    ChoiceTile(badge: StatusBadge(symbol: "lifepreserver", color: .purple),
+                               title: "Official \(instance.appKind.label)",
+                               detail: instance.appKind == .claude
+                                   ? "Runs this profile in the Claude app, for projects and device access. Same account and chats."
+                                   : "Fallback if an update breaks this clone. Same account and chats.",
+                               color: .purple, selected: instance.usesBuiltInBrowser) {
+                        if !instance.usesBuiltInBrowser { store.assignBuiltInBrowser(to: instance) }
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                .disabled(locked)
+            } header: {
+                Text("Engine")
+            } footer: {
+                if instance.appKind == .claude {
+                    footnote("One Claude profile at a time can use the official app.")
+                }
+            }
 
+            // Remote Access is built on ChatGPT's own runtime; a Claude
+            // instance has none.
+            if instance.appKind == .chatgpt {
                 Section("Remote Access") {
                     BadgeRow(badge: StatusBadge(symbol: "iphone.and.arrow.forward", color: .blue),
                              title: "Remote Access",
@@ -118,11 +124,8 @@ struct InstanceDetailView: View {
             HeroLegend(color: instance.appKind == .claude ? Design.claude : .white.opacity(0.7),
                        label: "App", value: instance.appKind.label),
         ]
-        if instance.appKind == .chatgpt {
-            legend.append(HeroLegend(color: instance.usesBuiltInBrowser ? .purple : instance.tileColor,
-                                     label: "Engine",
-                                     value: instance.usesBuiltInBrowser ? "Official ChatGPT" : "Doppel"))
-        }
+        legend.append(HeroLegend(color: instance.usesBuiltInBrowser ? .purple : instance.tileColor,
+                                 label: "Engine", value: instance.engineLabel))
         if !permissions.isEmpty {
             legend.append(HeroLegend(color: denied ? .red : (allowed == permissions.count ? .green : Design.idle),
                                      label: "Permissions",
