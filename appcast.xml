@@ -6,6 +6,21 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.6</title>
+            <pubDate>Fri, 04 Dec 2026 13:00:15 +0000</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>51</sparkle:version>
+            <sparkle:shortVersionString>2.3.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.6
+
+A Claude instance can now run in the official Claude app. Choose Official Claude under Engine in the instance's settings, which you need for Claude projects and device access. Doppel quits the instance's own window first and reopens the same profile in Claude. Choose Doppel engine to switch back.
+
+Rebuilding an instance after an update no longer fails at random with "Patching the instance OAuth callback routing failed." The same fix stops the update check from refusing a compatible Claude build without giving a reason.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.6/Doppel-2.3.6-macOS.zip" length="8764695" type="application/octet-stream" sparkle:edSignature="fd2k2p22aNlm7bad6cPnX25kdrVpvpChzF24wf/Qz44w83koxAyr0ZB2iyp9OH5OTCH/6xyJ2KqfkbcrOaBkCA=="/>
+        </item>
+        <item>
             <title>2.3.5</title>
             <pubDate>Thu, 03 Dec 2026 16:24:18 +0000</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -30,21 +45,6 @@ Doppel can now install Claude Desktop 18.21953.0. Extra updater policy reads no 
 Doppel now downloads and verifies Claude Desktop updates directly. Choose **Download**, then **Restart and Update** to install Claude and rebuild your managed instances together. If Claude has already updated itself, choose **Rebuild** to bring outdated instances up to date.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.4/Doppel-2.3.4-macOS.zip" length="8743770" type="application/octet-stream" sparkle:edSignature="Q3D8LQ+UhtiogFW00BYnImIaD66CzWc4Aa3kMWJ9bWVI0HJ2y3ifuVWTXQa3mGw4Yla9fMDAJjTR57f0r3SACg=="/>
-        </item>
-        <item>
-            <title>2.3.3</title>
-            <pubDate>Mon, 30 Nov 2026 09:56:44 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>48</sparkle:version>
-            <sparkle:shortVersionString>2.3.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.3
-
-Doppel now checks Anthropic’s public Claude downloads. To see early builds, turn on **Check Claude’s Latest channel** in Updates settings. When a newer build is available, Download opens that exact archive. After replacing Claude in Applications, choose **Check now** and **Rebuild** to bring your managed instances up to date.
-
-Managed instances can also be rebuilt from Claude Desktop 8.19396.0.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.3/Doppel-2.3.3-macOS.zip" length="8751898" type="application/octet-stream" sparkle:edSignature="6O0AHl6axScRJpmEmnjnvd629CKbVTaPYphdFtIkmaTAhlT4PLv+x8DgAi9lv2U4/Y7wNg/x2WjQJz7wlZf8Bw=="/>
         </item>
     </channel>
 </rss>
