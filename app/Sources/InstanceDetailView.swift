@@ -59,6 +59,9 @@ struct InstanceDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 4)
                 .disabled(locked)
+                if store.claudeQuitPending?.id == instance.id {
+                    ClaudeQuitProgress(instanceName: instance.name, cancel: store.cancelClaudeEngineSwitch)
+                }
             } header: {
                 Text("Engine")
             } footer: {
@@ -196,6 +199,23 @@ struct InstanceDetailView: View {
         case .running: return "Running"
         case .stopped: return "Not running"
         case .notInstalled: return "App missing. Rebuild to restore it."
+        }
+    }
+}
+
+struct ClaudeQuitProgress: View {
+    let instanceName: String
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Waiting for \(instanceName) to quit")
+                .fontWeight(.semibold)
+            Text("If Claude asks, confirm there to continue the switch.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Cancel Switch", action: cancel)
+                .buttonStyle(.bordered)
         }
     }
 }

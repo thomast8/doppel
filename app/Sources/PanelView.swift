@@ -185,6 +185,12 @@ struct MenuContent: View {
 
     @ViewBuilder
     private var updateBanner: some View {
+        if let instance = store.claudeQuitPending {
+            banner {
+                ClaudeQuitProgress(instanceName: instance.name, cancel: store.cancelClaudeEngineSwitch)
+                    .font(.system(size: 13))
+            }
+        }
         if let error = store.lastError {
             banner(tint: .red) {
                 HStack(alignment: .top, spacing: 8) {
