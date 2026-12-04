@@ -484,6 +484,10 @@ final class InstanceStore: ObservableObject {
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
         guard present(alert) == .alertFirstButtonReturn else { return }
+        beginClaudeEngineSwitch(to: instance, rebuild: rebuild)
+    }
+
+    func beginClaudeEngineSwitch(to instance: Instance, rebuild: Bool) {
         guard let cli = discoveredCLI else {
             engineFailed(Self.missingCLIMessage, for: instance)
             return
