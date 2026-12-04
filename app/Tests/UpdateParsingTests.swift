@@ -49,20 +49,27 @@ final class UpdateParsingTests: XCTestCase {
     }
 
     func testClaudeEngineAssignmentClassifiesWhatBlocksIt() {
+        let name = "Claude Veridue"
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: Quit the Claude window using this profile before assigning the official engine."), .cloneRunning)
+            "doppel: Quit the Claude window using this profile before assigning the official engine.", name: name),
+                       .cloneRunning)
         // After a Doppel update the clone still carries the previous CLI.
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: 'Claude Veridue' is not ready for transparent Official engine routing. Rebuild the profile before assigning or launching the official engine."),
-                       .needsRebuild)
+            "doppel: 'Claude Veridue' is not ready for transparent Official engine routing. Rebuild the profile before assigning or launching the official engine.",
+            name: name), .needsRebuild)
         // After a Claude update the clone was built from another Claude version.
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: 'Claude Veridue' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version."),
-                       .needsRebuild)
+            "doppel: 'Claude Veridue' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version.",
+            name: name), .needsRebuild)
+        // The same check on the previously assigned profile is not fixed by
+        // rebuilding this one.
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: Quit the previously assigned Claude profile before switching."), .other)
+            "doppel: 'Claude Work' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version.",
+            name: name), .other)
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: official Claude failed vendor signature validation"), .other)
+            "doppel: Quit the previously assigned Claude profile before switching.", name: name), .other)
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: official Claude failed vendor signature validation", name: name), .other)
     }
 
     func testClaudeSwitchRebuildsWithoutReopeningTheCloneFirst() {

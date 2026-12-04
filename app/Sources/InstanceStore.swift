@@ -382,13 +382,17 @@ final class InstanceStore: ObservableObject {
             "the Browser assignment needs running ChatGPT apps to quit")
     }
 
-    nonisolated static func claudeEngineBlocker(_ message: String) -> ClaudeEngineBlocker {
+    /// Only a refusal that names this instance is fixed by rebuilding it. The
+    /// CLI also checks the previously assigned profile with the same wording,
+    /// and rebuilding the target would not help with that one.
+    nonisolated static func claudeEngineBlocker(_ message: String, name: String) -> ClaudeEngineBlocker {
         if message.localizedCaseInsensitiveContains(
             "Quit the Claude window using this profile before assigning the official engine") {
             return .cloneRunning
         }
-        if message.localizedCaseInsensitiveContains("is not ready for transparent Official engine routing")
-            || message.localizedCaseInsensitiveContains("Rebuild the profile first so Electron never opens it") {
+        if message.contains("'\(name)' is not ready for transparent Official engine routing")
+            || (message.contains("'\(name)' was built from ")
+                && message.contains("Rebuild the profile first so Electron never opens it")) {
             return .needsRebuild
         }
         return .other
@@ -445,7 +449,7 @@ final class InstanceStore: ObservableObject {
                 self.reload()
                 return
             }
-            switch Self.claudeEngineBlocker(failure) {
+            switch Self.claudeEngineBlocker(failure, name: instance.name) {
             case .cloneRunning: self.confirmClaudeSwitch(to: instance, rebuild: false)
             case .needsRebuild: self.confirmClaudeSwitch(to: instance, rebuild: true)
             case .other: self.engineFailed(failure, for: instance)
