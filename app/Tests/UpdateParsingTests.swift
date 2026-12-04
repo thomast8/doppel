@@ -48,13 +48,31 @@ final class UpdateParsingTests: XCTestCase {
                        ["--app", "claude", "engine", "release"])
     }
 
-    func testClaudeEngineAssignmentRecognisesARunningClone() {
-        XCTAssertTrue(InstanceStore.claudeAssignmentNeedsQuit(
-            "doppel: Quit the Claude window using this profile before assigning the official engine."))
-        XCTAssertFalse(InstanceStore.claudeAssignmentNeedsQuit(
-            "doppel: Quit the previously assigned Claude profile before switching."))
-        XCTAssertFalse(InstanceStore.claudeAssignmentNeedsQuit(
-            "doppel: official Claude failed vendor signature validation"))
+    func testClaudeEngineAssignmentClassifiesWhatBlocksIt() {
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: Quit the Claude window using this profile before assigning the official engine."), .cloneRunning)
+        // After a Doppel update the clone still carries the previous CLI.
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: 'Claude Veridue' is not ready for transparent Official engine routing. Rebuild the profile before assigning or launching the official engine."),
+                       .needsRebuild)
+        // After a Claude update the clone was built from another Claude version.
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: 'Claude Veridue' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version."),
+                       .needsRebuild)
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: Quit the previously assigned Claude profile before switching."), .other)
+        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
+            "doppel: official Claude failed vendor signature validation"), .other)
+    }
+
+    func testClaudeSwitchRebuildsWithoutReopeningTheCloneFirst() {
+        XCTAssertEqual(InstanceStore.claudeSwitchSteps(name: "Claude Veridue", rebuild: false),
+                       [CLIStep(arguments: ["--app", "claude", "engine", "assign", "Claude Veridue"])])
+        XCTAssertEqual(InstanceStore.claudeSwitchSteps(name: "Claude Veridue", rebuild: true), [
+            CLIStep(arguments: ["--app", "claude", "rebuild", "Claude Veridue"],
+                    environment: ["DOPPEL_RELAUNCH": "0"]),
+            CLIStep(arguments: ["--app", "claude", "engine", "assign", "Claude Veridue"]),
+        ])
     }
 
     func testEngineLabelNamesTheOfficialApp() {
