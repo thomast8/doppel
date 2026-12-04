@@ -6,6 +6,19 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.8</title>
+            <pubDate>Fri, 04 Dec 2026 15:19:24 +0000</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>53</sparkle:version>
+            <sparkle:shortVersionString>2.3.8</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.8
+
+When Claude asks you to confirm that it can quit, Doppel waits for your answer before switching to Official Claude. Choose Cancel Switch in Doppel if you want to stop the switch.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.8/Doppel-2.3.8-macOS.zip" length="8790282" type="application/octet-stream" sparkle:edSignature="YYEWFy5u1GjfFtGqRj2ILWvXUdWrnxSlK2vqvslSv+1UILvJjENO0NdSoHdr6P/m0BnxSTW2b0crlvQCfiCxDw=="/>
+        </item>
+        <item>
             <title>2.3.7</title>
             <pubDate>Fri, 04 Dec 2026 14:19:35 +0000</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -32,19 +45,6 @@ A Claude instance can now run in the official Claude app. Choose Official Claude
 Rebuilding an instance after an update no longer fails at random with "Patching the instance OAuth callback routing failed." The same fix stops the update check from refusing a compatible Claude build without giving a reason.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.6/Doppel-2.3.6-macOS.zip" length="8764695" type="application/octet-stream" sparkle:edSignature="fd2k2p22aNlm7bad6cPnX25kdrVpvpChzF24wf/Qz44w83koxAyr0ZB2iyp9OH5OTCH/6xyJ2KqfkbcrOaBkCA=="/>
-        </item>
-        <item>
-            <title>2.3.5</title>
-            <pubDate>Thu, 03 Dec 2026 16:24:18 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>50</sparkle:version>
-            <sparkle:shortVersionString>2.3.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.5
-
-Doppel can now install Claude Desktop 18.21953.0. Extra updater policy reads no longer block an update when Doppel can still verify the guards it uses to manage updates.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.5/Doppel-2.3.5-macOS.zip" length="8744251" type="application/octet-stream" sparkle:edSignature="h81AmPApTTZ34GDSO6pBeYcgYyPuz/rESlf9VogllRBrcmtM/2idTgUMwWsFbbmQzhKHC0l0cTAz6PQfp0+gCA=="/>
         </item>
     </channel>
 </rss>
