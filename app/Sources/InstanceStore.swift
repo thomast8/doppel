@@ -34,6 +34,21 @@ struct Instance: Identifiable {
     var engineLabel: String { usesBuiltInBrowser ? "Official \(appKind.label)" : "Doppel" }
 }
 
+/// One CLI call, with any environment it needs on top of the app's own.
+struct CLIStep: Equatable, Sendable {
+    let arguments: [String]
+    var environment: [String: String] = [:]
+}
+
+/// Why the Claude CLI refused to give a profile the official engine.
+enum ClaudeEngineBlocker: Equatable {
+    /// The profile's own clone is open.
+    case cloneRunning
+    /// The clone was built by another Doppel or Claude version.
+    case needsRebuild
+    case other
+}
+
 extension InstanceStore {
     /// Whether the app an instance is built from is on this Mac.
     func isInstalled(_ kind: InstanceApp) -> Bool {
@@ -63,6 +78,9 @@ final class InstanceStore: ObservableObject {
     @Published var permissionStatuses: [PermissionIssue] = []
     @Published var checkingPermissions = false
     @Published var runningClaudeEngineID: String?
+    /// The last engine switch failure for each instance, shown in its settings
+    /// window, where the switch was made, as well as in the panel.
+    @Published var engineErrors: [String: String] = [:]
     @Published var nativeToolsStatus: NativeToolsStatus?
     @Published var checkingNativeTools = false
     @Published var creatorMicroOwnerID: String?
@@ -364,9 +382,30 @@ final class InstanceStore: ObservableObject {
             "the Browser assignment needs running ChatGPT apps to quit")
     }
 
-    nonisolated static func claudeAssignmentNeedsQuit(_ message: String) -> Bool {
-        message.localizedCaseInsensitiveContains(
-            "Quit the Claude window using this profile before assigning the official engine")
+    /// Only a refusal that names this instance is fixed by rebuilding it. The
+    /// CLI also checks the previously assigned profile with the same wording,
+    /// and rebuilding the target would not help with that one.
+    nonisolated static func claudeEngineBlocker(_ message: String, name: String) -> ClaudeEngineBlocker {
+        if message.localizedCaseInsensitiveContains(
+            "Quit the Claude window using this profile before assigning the official engine") {
+            return .cloneRunning
+        }
+        if message.contains("'\(name)' is not ready for transparent Official engine routing")
+            || (message.contains("'\(name)' was built from ")
+                && message.contains("Rebuild the profile first so Electron never opens it")) {
+            return .needsRebuild
+        }
+        return .other
+    }
+
+    /// The rebuild leaves the clone closed so the assignment that follows is
+    /// not refused for a window the rebuild just reopened.
+    nonisolated static func claudeSwitchSteps(name: String, rebuild: Bool) -> [CLIStep] {
+        let assign = CLIStep(arguments: engineAssignArguments(.claude, name: name, quitRunning: false))
+        guard rebuild else { return [assign] }
+        return [CLIStep(arguments: InstanceApp.claude.cliPrefix + ["rebuild", name],
+                        environment: ["DOPPEL_RELAUNCH": "0"]),
+                assign]
     }
 
     private func confirmQuitAndAssignBrowser(to instance: Instance, detail: String) {
@@ -397,65 +436,105 @@ final class InstanceStore: ObservableObject {
         }
     }
 
-    /// Claude's CLI only assigns a profile whose clone is closed. When it is
-    /// open, confirm, quit that one clone (its bundle path is unique to the
-    /// profile), assign, and reopen the profile in official Claude.
-    private func assignClaudeEngine(to instance: Instance, reopen: Bool = false) {
+    /// Claude's CLI only assigns a profile whose clone is closed and was built
+    /// by this Doppel from the installed Claude. When either blocks it, confirm
+    /// once, then quit that one clone (its bundle path is unique to the
+    /// profile), rebuild if needed, assign, and reopen it in official Claude.
+    private func assignClaudeEngine(to instance: Instance) {
+        engineErrors[instance.id] = nil
         runCLI(Self.engineAssignArguments(.claude, name: instance.name, quitRunning: false),
                busyKey: "iab-slot", reportFailure: false) { [weak self] failure in
             guard let self else { return }
             guard let failure else {
                 self.reload()
-                if reopen { self.launch(instance) }
                 return
             }
-            if !reopen, Self.claudeAssignmentNeedsQuit(failure) {
-                self.confirmQuitAndAssignClaude(to: instance)
-            } else {
-                self.report(failure, for: "iab-slot")
+            switch Self.claudeEngineBlocker(failure, name: instance.name) {
+            case .cloneRunning: self.confirmClaudeSwitch(to: instance, rebuild: false)
+            case .needsRebuild: self.confirmClaudeSwitch(to: instance, rebuild: true)
+            case .other: self.engineFailed(failure, for: instance)
             }
         }
     }
 
-    private func confirmQuitAndAssignClaude(to instance: Instance) {
+    private func engineFailed(_ message: String, for instance: Instance) {
+        engineErrors[instance.id] = CLIErrorReport.summary(message)
+        report(message, for: "iab-slot")
+    }
+
+    private func confirmClaudeSwitch(to instance: Instance, rebuild: Bool) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Reopen \(instance.name) in official Claude?"
+        alert.messageText = rebuild
+            ? "Rebuild \(instance.name) and open it in official Claude?"
+            : "Reopen \(instance.name) in official Claude?"
+        let first = rebuild
+            ? "\(instance.name) has to be rebuilt once for this version of Doppel or Claude before official Claude can open it. Doppel will quit it, rebuild it, then reopen the same profile in the official Claude app."
+            : "Doppel will quit \(instance.name), then reopen the same profile in the official Claude app."
         alert.informativeText = """
-            Doppel will quit \(instance.name), then reopen the same profile in the official Claude app. Its account, chats and Claude Code settings stay the same.
+            \(first) Its account, chats and Claude Code settings stay the same.
 
             Finish any running work before continuing.
             """
-        alert.addButton(withTitle: "Quit and Switch")
+        alert.addButton(withTitle: rebuild ? "Rebuild and Switch" : "Quit and Switch")
         alert.addButton(withTitle: "Cancel")
         alert.buttons[0].hasDestructiveAction = true
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
         guard present(alert) == .alertFirstButtonReturn else { return }
+        guard let cli = discoveredCLI else {
+            engineFailed(Self.missingCLIMessage, for: instance)
+            return
+        }
         let running = NSWorkspace.shared.runningApplications.filter {
             Self.pathsMatch($0.bundleURL?.path ?? "", instance.appPath)
         }
         running.forEach { $0.terminate() }
         busy.insert("iab-slot")
+        let steps = Self.claudeSwitchSteps(name: instance.name, rebuild: rebuild)
         Task { @MainActor [weak self] in
             // Claude can take a few seconds to close its windows and helpers.
             for _ in 0..<60 where running.contains(where: { !$0.isTerminated }) {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
             guard let self else { return }
-            self.busy.remove("iab-slot")
             guard running.allSatisfy(\.isTerminated) else {
-                self.report("\(instance.name) did not quit, so the engine was not changed. Quit it and try again.",
-                            for: "iab-slot")
+                self.busy.remove("iab-slot")
+                self.engineFailed("\(instance.name) did not quit, so the engine was not changed. Quit it and try again.",
+                                  for: instance)
                 return
             }
-            self.assignClaudeEngine(to: instance, reopen: true)
+            let failure = await Task.detached {
+                for step in steps {
+                    if case .failure(let message) = Self.runProcess(cli: cli, arguments: step.arguments,
+                                                                     environment: step.environment) {
+                        return Optional(message)
+                    }
+                }
+                return nil
+            }.value
+            self.busy.remove("iab-slot")
+            self.reload()
+            if let failure {
+                self.engineFailed(failure, for: instance)
+                // Put back the window that was open, through its own clone.
+                if !running.isEmpty { self.launch(instance) }
+                return
+            }
+            self.clearReport(for: "iab-slot")
+            // The confirmation promised to open it in official Claude, so open
+            // it even when its clone was closed when the switch started.
+            self.launch(instance)
         }
     }
 
-    func releaseBuiltInBrowser(for kind: InstanceApp = .chatgpt) {
-        runCLI(Self.engineReleaseArguments(kind), busyKey: "iab-slot") { [weak self] _ in
-            self?.reload()
+    func releaseBuiltInBrowser(from instance: Instance) {
+        engineErrors[instance.id] = nil
+        runCLI(Self.engineReleaseArguments(instance.appKind), busyKey: "iab-slot",
+               reportFailure: false) { [weak self] failure in
+            guard let self else { return }
+            if let failure { self.engineFailed(failure, for: instance) }
+            self.reload()
         }
     }
 
@@ -1090,6 +1169,7 @@ final class InstanceStore: ObservableObject {
     /// With onProgress, the CLI is asked for its progress lines and they are
     /// delivered as they arrive, on whatever thread reads the pipe.
     nonisolated private static func runProcess(cli: URL, arguments: [String],
+                                               environment extraEnvironment: [String: String] = [:],
                                                onProgress: (@Sendable (CLIProgress) -> Void)? = nil) -> ProcessResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -1099,8 +1179,10 @@ final class InstanceStore: ObservableObject {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         let stderrBuffer = ProgressStream(onProgress: onProgress)
+        var environment = ProcessInfo.processInfo.environment
+        environment.merge(extraEnvironment) { _, added in added }
+        if !extraEnvironment.isEmpty { process.environment = environment }
         if onProgress != nil {
-            var environment = ProcessInfo.processInfo.environment
             environment["DOPPEL_PROGRESS"] = "1"
             process.environment = environment
             stderrPipe.fileHandleForReading.readabilityHandler = { handle in

@@ -36,6 +36,16 @@ if claude_cli engine release; then print -u2 -- "Released a running profile"; ex
 for attempt in {1..80}; do /bin/kill -0 "$official_pid" 2>/dev/null || break; sleep .25; done
 claude_cli engine release
 [[ "$(claude_cli engine status --porcelain)" == unassigned* ]]
+# A Doppel update leaves the clone carrying the previous CLI. The menu then
+# rebuilds without reopening the clone and assigns; check the CLI supports that.
+print -r -- "# previous Doppel CLI" >> "$APP/Contents/Resources/Doppel/bin/doppel"
+if assign_output="$(claude_cli engine assign "$NAME" 2>&1)"; then
+    print -u2 -- "Assigned a profile whose clone carries another Doppel CLI"; exit 1
+fi
+[[ "$assign_output" == *"is not ready for transparent Official engine routing"* ]]
+DOPPEL_RELAUNCH=0 claude_cli rebuild "$NAME"
+claude_cli engine assign "$NAME"
+claude_cli engine release
 "$REPO_ROOT/bin/doppel" --app claude rebuild "$NAME"
 "$REPO_ROOT/bin/doppel" --app claude edit "$NAME" --rename "$NAME Renamed"
 [[ -d "$WORK/apps/$NAME Renamed.app" ]]

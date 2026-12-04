@@ -45,7 +45,7 @@ struct InstanceDetailView: View {
                                title: "Doppel engine",
                                detail: "Recommended. Its own app, icon and data.",
                                color: instance.tileColor, selected: !instance.usesBuiltInBrowser) {
-                        if instance.usesBuiltInBrowser { store.releaseBuiltInBrowser(for: instance.appKind) }
+                        if instance.usesBuiltInBrowser { store.releaseBuiltInBrowser(from: instance) }
                     }
                     ChoiceTile(badge: StatusBadge(symbol: "lifepreserver", color: .purple),
                                title: "Official \(instance.appKind.label)",
@@ -62,8 +62,16 @@ struct InstanceDetailView: View {
             } header: {
                 Text("Engine")
             } footer: {
-                if instance.appKind == .claude {
-                    footnote("One Claude profile at a time can use the official app.")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let error = store.engineErrors[instance.id] {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                    }
+                    if instance.appKind == .claude {
+                        footnote("One Claude profile at a time can use the official app.")
+                    }
                 }
             }
 
