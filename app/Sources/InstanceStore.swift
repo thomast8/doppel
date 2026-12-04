@@ -81,6 +81,8 @@ final class InstanceStore: ObservableObject {
     /// The last engine switch failure for each instance, shown in its settings
     /// window, where the switch was made, as well as in the panel.
     @Published var engineErrors: [String: String] = [:]
+    @Published private(set) var claudeQuitPending: Instance?
+    private var claudeQuitTask: Task<Void, Never>?
     @Published var nativeToolsStatus: NativeToolsStatus?
     @Published var checkingNativeTools = false
     @Published var creatorMicroOwnerID: String?
@@ -474,7 +476,7 @@ final class InstanceStore: ObservableObject {
         alert.informativeText = """
             \(first) Its account, chats and Claude Code settings stay the same.
 
-            Finish any running work before continuing.
+            Finish any running work before continuing. If Claude asks you to confirm that it can quit, confirm in Claude to continue the switch.
             """
         alert.addButton(withTitle: rebuild ? "Rebuild and Switch" : "Quit and Switch")
         alert.addButton(withTitle: "Cancel")
@@ -489,19 +491,20 @@ final class InstanceStore: ObservableObject {
         let running = NSWorkspace.shared.runningApplications.filter {
             Self.pathsMatch($0.bundleURL?.path ?? "", instance.appPath)
         }
-        running.forEach { $0.terminate() }
         busy.insert("iab-slot")
+        if !running.isEmpty { claudeQuitPending = instance }
+        running.forEach { $0.terminate() }
         let steps = Self.claudeSwitchSteps(name: instance.name, rebuild: rebuild)
-        Task { @MainActor [weak self] in
-            // Claude can take a few seconds to close its windows and helpers.
-            for _ in 0..<60 where running.contains(where: { !$0.isTerminated }) {
+        claudeQuitTask = Task { @MainActor [weak self] in
+            // Claude can ask the user to confirm before it exits.
+            while !Task.isCancelled, self != nil, running.contains(where: { !$0.isTerminated }) {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
             guard let self else { return }
-            guard running.allSatisfy(\.isTerminated) else {
+            self.claudeQuitTask = nil
+            self.claudeQuitPending = nil
+            guard !Task.isCancelled else {
                 self.busy.remove("iab-slot")
-                self.engineFailed("\(instance.name) did not quit, so the engine was not changed. Quit it and try again.",
-                                  for: instance)
                 return
             }
             let failure = await Task.detached {
@@ -526,6 +529,10 @@ final class InstanceStore: ObservableObject {
             // it even when its clone was closed when the switch started.
             self.launch(instance)
         }
+    }
+
+    func cancelClaudeEngineSwitch() {
+        claudeQuitTask?.cancel()
     }
 
     func releaseBuiltInBrowser(from instance: Instance) {
