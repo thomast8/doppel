@@ -31,6 +31,7 @@ struct Instance: Identifiable {
     var agentHome: String? = nil
 
     var usesBuiltInBrowser: Bool { engine == .vendor }
+    var engineLabel: String { usesBuiltInBrowser ? "Official \(appKind.label)" : "Doppel" }
 }
 
 extension InstanceStore {
@@ -327,9 +328,23 @@ final class InstanceStore: ObservableObject {
         launch(instance)
     }
 
+    nonisolated static func engineAssignArguments(_ kind: InstanceApp, name: String, quitRunning: Bool) -> [String] {
+        // The Claude CLI refuses while the profile's clone is open and takes no
+        // --quit-running; the menu quits that clone itself after confirming.
+        if kind == .claude { return kind.cliPrefix + ["engine", "assign", name] }
+        return ["browser", "assign"] + (quitRunning ? ["--quit-running"] : []) + [name]
+    }
+
+    nonisolated static func engineReleaseArguments(_ kind: InstanceApp) -> [String] {
+        kind == .claude ? kind.cliPrefix + ["engine", "release"] : ["browser", "release", "--quit-running"]
+    }
+
     func assignBuiltInBrowser(to instance: Instance) {
-        guard instance.appKind == .chatgpt else { return }
-        runCLI(["browser", "assign", instance.name], busyKey: "iab-slot",
+        if instance.appKind == .claude {
+            assignClaudeEngine(to: instance)
+            return
+        }
+        runCLI(Self.engineAssignArguments(.chatgpt, name: instance.name, quitRunning: false), busyKey: "iab-slot",
                reportFailure: false) { [weak self] failure in
             guard let self else { return }
             guard let failure else {
@@ -347,6 +362,11 @@ final class InstanceStore: ObservableObject {
     nonisolated static func browserAssignmentNeedsQuit(_ message: String) -> Bool {
         message.localizedCaseInsensitiveContains(
             "the Browser assignment needs running ChatGPT apps to quit")
+    }
+
+    nonisolated static func claudeAssignmentNeedsQuit(_ message: String) -> Bool {
+        message.localizedCaseInsensitiveContains(
+            "Quit the Claude window using this profile before assigning the official engine")
     }
 
     private func confirmQuitAndAssignBrowser(to instance: Instance, detail: String) {
@@ -371,14 +391,70 @@ final class InstanceStore: ObservableObject {
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
         guard present(alert) == .alertFirstButtonReturn else { return }
-        runCLI(["browser", "assign", "--quit-running", instance.name],
+        runCLI(Self.engineAssignArguments(.chatgpt, name: instance.name, quitRunning: true),
                busyKey: "iab-slot") { [weak self] failure in
             if failure == nil { self?.reload() }
         }
     }
 
-    func releaseBuiltInBrowser() {
-        runCLI(["browser", "release", "--quit-running"], busyKey: "iab-slot") { [weak self] _ in
+    /// Claude's CLI only assigns a profile whose clone is closed. When it is
+    /// open, confirm, quit that one clone (its bundle path is unique to the
+    /// profile), assign, and reopen the profile in official Claude.
+    private func assignClaudeEngine(to instance: Instance, reopen: Bool = false) {
+        runCLI(Self.engineAssignArguments(.claude, name: instance.name, quitRunning: false),
+               busyKey: "iab-slot", reportFailure: false) { [weak self] failure in
+            guard let self else { return }
+            guard let failure else {
+                self.reload()
+                if reopen { self.launch(instance) }
+                return
+            }
+            if !reopen, Self.claudeAssignmentNeedsQuit(failure) {
+                self.confirmQuitAndAssignClaude(to: instance)
+            } else {
+                self.report(failure, for: "iab-slot")
+            }
+        }
+    }
+
+    private func confirmQuitAndAssignClaude(to instance: Instance) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Reopen \(instance.name) in official Claude?"
+        alert.informativeText = """
+            Doppel will quit \(instance.name), then reopen the same profile in the official Claude app. Its account, chats and Claude Code settings stay the same.
+
+            Finish any running work before continuing.
+            """
+        alert.addButton(withTitle: "Quit and Switch")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        guard present(alert) == .alertFirstButtonReturn else { return }
+        let running = NSWorkspace.shared.runningApplications.filter {
+            Self.pathsMatch($0.bundleURL?.path ?? "", instance.appPath)
+        }
+        running.forEach { $0.terminate() }
+        busy.insert("iab-slot")
+        Task { @MainActor [weak self] in
+            // Claude can take a few seconds to close its windows and helpers.
+            for _ in 0..<60 where running.contains(where: { !$0.isTerminated }) {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard let self else { return }
+            self.busy.remove("iab-slot")
+            guard running.allSatisfy(\.isTerminated) else {
+                self.report("\(instance.name) did not quit, so the engine was not changed. Quit it and try again.",
+                            for: "iab-slot")
+                return
+            }
+            self.assignClaudeEngine(to: instance, reopen: true)
+        }
+    }
+
+    func releaseBuiltInBrowser(for kind: InstanceApp = .chatgpt) {
+        runCLI(Self.engineReleaseArguments(kind), busyKey: "iab-slot") { [weak self] _ in
             self?.reload()
         }
     }

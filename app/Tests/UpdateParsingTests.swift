@@ -34,6 +34,36 @@ final class UpdateParsingTests: XCTestCase {
         XCTAssertNil(InstanceStore.runningClaudeID("unassigned\tmanaged\tpersonal\tPersonal"))
     }
 
+    func testEngineSwitchUsesEachAppsOwnCommands() {
+        XCTAssertEqual(InstanceStore.engineAssignArguments(.chatgpt, name: "Personal", quitRunning: false),
+                       ["browser", "assign", "Personal"])
+        XCTAssertEqual(InstanceStore.engineAssignArguments(.chatgpt, name: "Personal", quitRunning: true),
+                       ["browser", "assign", "--quit-running", "Personal"])
+        XCTAssertEqual(InstanceStore.engineReleaseArguments(.chatgpt),
+                       ["browser", "release", "--quit-running"])
+        // The Claude CLI takes no --quit-running: the menu quits the clone itself.
+        XCTAssertEqual(InstanceStore.engineAssignArguments(.claude, name: "Claude Veridue", quitRunning: true),
+                       ["--app", "claude", "engine", "assign", "Claude Veridue"])
+        XCTAssertEqual(InstanceStore.engineReleaseArguments(.claude),
+                       ["--app", "claude", "engine", "release"])
+    }
+
+    func testClaudeEngineAssignmentRecognisesARunningClone() {
+        XCTAssertTrue(InstanceStore.claudeAssignmentNeedsQuit(
+            "doppel: Quit the Claude window using this profile before assigning the official engine."))
+        XCTAssertFalse(InstanceStore.claudeAssignmentNeedsQuit(
+            "doppel: Quit the previously assigned Claude profile before switching."))
+        XCTAssertFalse(InstanceStore.claudeAssignmentNeedsQuit(
+            "doppel: official Claude failed vendor signature validation"))
+    }
+
+    func testEngineLabelNamesTheOfficialApp() {
+        let row = "personal\tPersonal\t/Applications/Personal.app\tinstalled\t\t"
+        XCTAssertEqual(InstanceStore.parsePorcelain(row + "vendor", appKind: .claude)[0].engineLabel, "Official Claude")
+        XCTAssertEqual(InstanceStore.parsePorcelain(row + "vendor")[0].engineLabel, "Official ChatGPT")
+        XCTAssertEqual(InstanceStore.parsePorcelain(row + "clone", appKind: .claude)[0].engineLabel, "Doppel")
+    }
+
     func testAgentHomeFieldIsOptionalAndPreservesDelimiterCharacters() {
         let row = "one\tOne\t/Applications/One.app\tinstalled\t\tclone"
         XCTAssertNil(InstanceStore.parsePorcelain(row).first?.agentHome)
