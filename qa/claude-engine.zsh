@@ -94,6 +94,25 @@ cp "$REPO_ROOT/bin/doppel" "$WORK/new-manager/bin/doppel"
 print -r -- "# next Doppel release" >> "$WORK/new-manager/bin/doppel"
 updated_cli() { "$WORK/new-manager/bin/doppel" --app claude "$@"; }
 [[ "$(updated_cli launch "$SECOND")" == "already running with official engine: $SECOND" ]]
+# Only existing Claude resources are eligible for explicit profile routing.
+link_helper="$DOPPEL_HOME/build/doppel-url-handler"
+test_project="https://claude.ai/epitaxy/project/chan_DoppelFixture?thread=cmsg_DoppelThread"
+expected_thread="claude://claude.ai/code/project/chan_DoppelFixture?thread=cmsg_DoppelThread"
+[[ "$("$link_helper" claude-link "$test_project")" == "$expected_thread" ]]
+[[ "$("$link_helper" claude-link "$expected_thread")" == "$expected_thread" ]]
+[[ "$("$link_helper" claude-link "https://claude.ai/epitaxy/project/chan_DoppelFixture?overviewTab=threads")" == "claude://claude.ai/code/project/chan_DoppelFixture" ]]
+for invalid_link in "https://other.example/project" "claude://claude.ai/new?q=test" \
+    "claude://claude.ai/magic-link" "https://claude.ai/epitaxy/project/chan_DoppelFixture?thread=cmsg_A&thread=cmsg_B"; do
+    if "$link_helper" claude-link "$invalid_link"; then
+        print -u2 -- "Accepted an invalid Claude destination"
+        exit 1
+    fi
+done
+claude_cli open-link "$SECOND" "$test_project"
+if claude_cli open-link "$SECOND" "claude://claude.ai/login"; then
+    print -u2 -- "Accepted a sign-in URL as a project link"
+    exit 1
+fi
 if claude_cli engine release; then print -u2 -- "Released an ambiguous assignment"; exit 1; fi
 if claude_cli engine release "$SECOND"; then print -u2 -- "Released a running profile"; exit 1; fi
 /bin/kill -TERM "$second_official_pid"
