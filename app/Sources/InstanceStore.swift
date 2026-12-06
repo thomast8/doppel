@@ -77,7 +77,7 @@ final class InstanceStore: ObservableObject {
     @Published var checkingForUpdates = false
     @Published var permissionStatuses: [PermissionIssue] = []
     @Published var checkingPermissions = false
-    @Published var runningClaudeEngineID: String?
+    @Published var runningClaudeEngineIDs: Set<String> = []
     /// The last engine switch failure for each instance, shown in its settings
     /// window, where the switch was made, as well as in the panel.
     @Published var engineErrors: [String: String] = [:]
@@ -134,7 +134,7 @@ final class InstanceStore: ObservableObject {
     /// says nothing about the profile; the native-tools receipt does.
     func isRunning(_ instance: Instance) -> Bool {
         if instance.usesBuiltInBrowser {
-            if instance.appKind == .claude { return instance.id == runningClaudeEngineID }
+            if instance.appKind == .claude { return runningClaudeEngineIDs.contains(instance.id) }
             guard let status = nativeToolsStatus else { return false }
             return status.inAppBrowserRunning && status.inAppBrowserInstanceID == instance.id
         }
@@ -355,8 +355,8 @@ final class InstanceStore: ObservableObject {
         return ["browser", "assign"] + (quitRunning ? ["--quit-running"] : []) + [name]
     }
 
-    nonisolated static func engineReleaseArguments(_ kind: InstanceApp) -> [String] {
-        kind == .claude ? kind.cliPrefix + ["engine", "release"] : ["browser", "release", "--quit-running"]
+    nonisolated static func engineReleaseArguments(_ kind: InstanceApp, name: String) -> [String] {
+        kind == .claude ? kind.cliPrefix + ["engine", "release", name] : ["browser", "release", "--quit-running"]
     }
 
     func assignBuiltInBrowser(to instance: Instance) {
@@ -384,9 +384,7 @@ final class InstanceStore: ObservableObject {
             "the Browser assignment needs running ChatGPT apps to quit")
     }
 
-    /// Only a refusal that names this instance is fixed by rebuilding it. The
-    /// CLI also checks the previously assigned profile with the same wording,
-    /// and rebuilding the target would not help with that one.
+    /// Rebuilding only fixes a refusal about this instance's own launcher.
     nonisolated static func claudeEngineBlocker(_ message: String, name: String) -> ClaudeEngineBlocker {
         if message.localizedCaseInsensitiveContains(
             "Quit the Claude window using this profile before assigning the official engine") {
@@ -541,7 +539,7 @@ final class InstanceStore: ObservableObject {
 
     func releaseBuiltInBrowser(from instance: Instance) {
         engineErrors[instance.id] = nil
-        runCLI(Self.engineReleaseArguments(instance.appKind), busyKey: "iab-slot",
+        runCLI(Self.engineReleaseArguments(instance.appKind, name: instance.name), busyKey: "iab-slot",
                reportFailure: false) { [weak self] failure in
             guard let self else { return }
             if let failure { self.engineFailed(failure, for: instance) }
@@ -684,16 +682,16 @@ final class InstanceStore: ObservableObject {
         Task.detached { [weak self] in
             let result = Self.runProcess(
                 cli: cli, arguments: ["native-tools", "status", "--porcelain"])
-            let claudeID: String?
+            let claudeIDs: Set<String>
             if checkClaude, case .success(let row) = Self.runProcess(cli: cli, arguments: ["--app", "claude", "engine", "status", "--porcelain"]) {
-                claudeID = Self.runningClaudeID(row)
+                claudeIDs = Self.runningClaudeIDs(row)
             } else {
-                claudeID = nil
+                claudeIDs = []
             }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.checkingNativeTools = false
-                self.runningClaudeEngineID = claudeID
+                self.runningClaudeEngineIDs = claudeIDs
                 switch result {
                 case .failure(let message):
                     self.report(message, for: "native-tools-status")
@@ -705,11 +703,13 @@ final class InstanceStore: ObservableObject {
         }
     }
 
-    nonisolated static func runningClaudeID(_ row: String) -> String? {
-        let fields = row.trimmingCharacters(in: .newlines).components(separatedBy: "\t")
-        guard fields.count >= 4, fields[0] == "assigned", !fields[1].isEmpty,
-              ["running", "untracked"].contains(fields[3]) else { return nil }
-        return InstanceApp.claude.instanceID(fields[1])
+    nonisolated static func runningClaudeIDs(_ output: String) -> Set<String> {
+        Set(output.split(whereSeparator: \.isNewline).compactMap { row in
+            let fields = row.components(separatedBy: "\t")
+            guard fields.count >= 4, fields[0] == "assigned", !fields[1].isEmpty,
+                  ["running", "untracked"].contains(fields[3]) else { return nil }
+            return InstanceApp.claude.instanceID(fields[1])
+        })
     }
 
     func repairNativeTools() {

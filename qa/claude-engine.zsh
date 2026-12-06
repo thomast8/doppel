@@ -26,7 +26,8 @@ claude_cli() { "$REPO_ROOT/bin/doppel" --app claude "$@"; }
 claude_cli engine assign "$NAME"
 [[ "$(claude_cli engine status --porcelain)" == assigned$'\t'*$'\t'stopped$'\t'valid$'\t'* ]]
 claude_cli launch "$NAME"
-IFS=$'\t' read -r official_slug official_pid official_start official_build < "$DOPPEL_HOME/state/iab-engine-runtime"
+first_slug="$(claude_cli list --porcelain | cut -f1)"
+IFS=$'\t' read -r official_slug official_pid official_start official_build < "$DOPPEL_HOME/instances/$first_slug/official-engine-runtime"
 [[ "$official_pid" == <1-> && "$(/bin/ps -p "$official_pid" -o comm=)" == /Applications/Claude.app/Contents/MacOS/Claude ]]
 [[ "$(/bin/ps -p "$official_pid" -o command=)" == *"--user-data-dir=$WORK/profile" ]]
 [[ "$(claude_cli engine status --porcelain)" == assigned$'\t'*$'\t'running$'\t'valid$'\t'* ]]
@@ -67,6 +68,35 @@ restore_callback() {
     for pid in $TEST_PIDS; do /bin/kill "$pid" 2>/dev/null || true; done
 }
 trap restore_callback EXIT
+# An existing release left a single assignment on disk. Keep that profile
+# running while assigning and opening a second from its own app launcher.
+print -r -- "$first_slug" > "$DOPPEL_HOME/state/iab-engine-slot"
+claude_cli launch "$NAME Renamed"
+IFS=$'\t' read -r _ first_official_pid _ _ < "$DOPPEL_HOME/state/iab-engine-runtime"
+TEST_PIDS+=("$first_official_pid")
+claude_cli engine assign "$SECOND"
+"$SECOND_APP/Contents/MacOS/Claude"
+second_slug="$(claude_cli list --porcelain | awk -F '\t' -v name="$SECOND" '$2==name {print $1}')"
+IFS=$'\t' read -r _ second_official_pid _ _ < "$DOPPEL_HOME/instances/$second_slug/official-engine-runtime"
+TEST_PIDS+=("$second_official_pid")
+[[ "$first_official_pid" != "$second_official_pid" ]]
+[[ "$(/bin/ps -p "$second_official_pid" -o command=)" == *"--user-data-dir=$WORK/profile-b" ]]
+engine_status="$(claude_cli engine status --porcelain)"
+[[ "$engine_status" == *$'assigned\t'"$first_slug"$'\t'"$NAME Renamed"$'\trunning\tvalid\t'* ]]
+[[ "$engine_status" == *$'assigned\t'"$second_slug"$'\t'"$SECOND"$'\trunning\tvalid\t'* ]]
+[[ "$(claude_cli launch "$NAME Renamed")" == "already running with official engine: $NAME Renamed" ]]
+[[ "$(claude_cli launch "$SECOND")" == "already running with official engine: $SECOND" ]]
+if claude_cli engine release; then print -u2 -- "Released an ambiguous assignment"; exit 1; fi
+if claude_cli engine release "$SECOND"; then print -u2 -- "Released a running profile"; exit 1; fi
+/bin/kill -TERM "$second_official_pid"
+for attempt in {1..80}; do /bin/kill -0 "$second_official_pid" 2>/dev/null || break; sleep .25; done
+claude_cli engine release "$SECOND"
+[[ "$(claude_cli engine status --porcelain)" == $'assigned\t'"$first_slug"$'\t'"$NAME Renamed"$'\trunning\tvalid\t'* ]]
+/bin/kill -TERM "$first_official_pid"
+for attempt in {1..80}; do /bin/kill -0 "$first_official_pid" 2>/dev/null || break; sleep .25; done
+claude_cli engine release "$NAME Renamed"
+[[ "$(claude_cli engine status --porcelain)" == unassigned ]]
+TEST_PIDS=()
 wait_for_runtime() {
     local pid="$1" app="$2" profile="$3" attempt
     for attempt in {1..120}; do

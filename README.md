@@ -408,12 +408,13 @@ The official Claude app opens the profile's existing desktop data and Claude Cod
 configuration. You can test device access from a project with the account already
 signed in. If Claude requests sign-in, quit other official Claude windows first so
 macOS delivers the callback to this one. To switch back, quit this window and run
-`bin/doppel --app claude engine release`.
+`bin/doppel --app claude engine release "Claude Veridue"`. You can repeat the
+assignment for another profile and open both from the menu or their app icons.
 
 **Limitations.** Official Claude windows share the vendor's Dock and URL identity,
 macOS privacy permissions, Keychain access groups and app-group services. Each
-profile still has its own data directories. Doppel assigns one profile at a time.
-Two accounts registering the same Mac with its shared hardware key is unverified.
+profile still has its own data directories. Claude’s Code settings control whether
+each account can start sessions on this Mac from a project.
 
 Claude has no documented per-launch switch to disable its desktop updater. To prevent
 in-place updates, administrators can set the Boolean `disableAutoUpdates` policy for

@@ -27,11 +27,17 @@ final class UpdateParsingTests: XCTestCase {
         let row = "personal\tPersonal\t/Applications/Personal.app\tinstalled\t\tvendor"
         let claude = InstanceStore.parsePorcelain(row, appKind: .claude)[0]
         for state in ["running", "untracked", "stopped"] {
-            store.runningClaudeEngineID = InstanceStore.runningClaudeID("assigned\tpersonal\tPersonal\t" + state)
+            store.runningClaudeEngineIDs = InstanceStore.runningClaudeIDs("assigned\tpersonal\tPersonal\t" + state)
             XCTAssertEqual(store.isRunning(claude), state != "stopped")
             XCTAssertFalse(store.isRunning(InstanceStore.parsePorcelain(row)[0]))
         }
-        XCTAssertNil(InstanceStore.runningClaudeID("unassigned\tmanaged\tpersonal\tPersonal"))
+        let rows = """
+        assigned\tpersonal\tPersonal\trunning
+        assigned\twork\tWork\tuntracked
+        assigned\tother\tOther\tstopped
+        """
+        XCTAssertEqual(InstanceStore.runningClaudeIDs(rows), ["claude/personal", "claude/work"])
+        XCTAssertTrue(InstanceStore.runningClaudeIDs("unassigned").isEmpty)
     }
 
     func testEngineSwitchUsesEachAppsOwnCommands() {
@@ -39,13 +45,13 @@ final class UpdateParsingTests: XCTestCase {
                        ["browser", "assign", "Personal"])
         XCTAssertEqual(InstanceStore.engineAssignArguments(.chatgpt, name: "Personal", quitRunning: true),
                        ["browser", "assign", "--quit-running", "Personal"])
-        XCTAssertEqual(InstanceStore.engineReleaseArguments(.chatgpt),
+        XCTAssertEqual(InstanceStore.engineReleaseArguments(.chatgpt, name: "Personal"),
                        ["browser", "release", "--quit-running"])
         // The Claude CLI takes no --quit-running: the menu quits the clone itself.
         XCTAssertEqual(InstanceStore.engineAssignArguments(.claude, name: "Claude Veridue", quitRunning: true),
                        ["--app", "claude", "engine", "assign", "Claude Veridue"])
-        XCTAssertEqual(InstanceStore.engineReleaseArguments(.claude),
-                       ["--app", "claude", "engine", "release"])
+        XCTAssertEqual(InstanceStore.engineReleaseArguments(.claude, name: "Claude Veridue"),
+                       ["--app", "claude", "engine", "release", "Claude Veridue"])
     }
 
     func testClaudeEngineAssignmentClassifiesWhatBlocksIt() {
@@ -61,13 +67,9 @@ final class UpdateParsingTests: XCTestCase {
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
             "doppel: 'Claude Veridue' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version.",
             name: name), .needsRebuild)
-        // The same check on the previously assigned profile is not fixed by
-        // rebuilding this one.
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
             "doppel: 'Claude Work' was built from Claude 18.21953.0, but the official engine is 18.35363.0. Rebuild the profile first so Electron never opens it with a mismatched version.",
             name: name), .other)
-        XCTAssertEqual(InstanceStore.claudeEngineBlocker(
-            "doppel: Quit the previously assigned Claude profile before switching.", name: name), .other)
         XCTAssertEqual(InstanceStore.claudeEngineBlocker(
             "doppel: official Claude failed vendor signature validation", name: name), .other)
     }

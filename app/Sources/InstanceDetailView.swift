@@ -73,7 +73,7 @@ struct InstanceDetailView: View {
                             .textSelection(.enabled)
                     }
                     if instance.appKind == .claude {
-                        footnote("One Claude profile at a time can use the official app.")
+                        footnote("Several profiles can use official Claude. If you need to sign in again, open that profile on its own.")
                     }
                 }
             }

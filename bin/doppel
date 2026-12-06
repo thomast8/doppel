@@ -672,8 +672,8 @@ instance_dir_for_app_path() {
 # while the vendor's helper chain keeps it outside the checked ancestry, so the
 # official engine stays available as a per-profile fallback: the selected
 # profile is launched through the untouched vendor app
-# with the same CODEX_HOME and Electron data root. The one-line slot file is
-# global because there is exactly one certified vendor runtime in v1.
+# with the same CODEX_HOME and Electron data root. ChatGPT uses one slot.
+# Claude also reads its original slot so existing launchers keep working.
 iab_slot_slug() {
     local slug=""
     [[ -r "$IAB_SLOT_FILE" ]] || return 0
@@ -685,6 +685,9 @@ iab_slot_slug() {
 
 instance_uses_vendor_engine() {
     local dir="$1" assigned
+    if [[ "$DOPPEL_APP_KIND" == claude && -f "$dir/official-engine" ]]; then
+        return 0
+    fi
     assigned="$(iab_slot_slug)"
     [[ -n "$assigned" && "${dir:t}" == "$assigned" ]]
 }
@@ -1034,15 +1037,25 @@ process_start_fingerprint() {
     print -rn -- "$started" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
 }
 
+runtime_receipt_path() {
+    local slug="$1"
+    if [[ "$DOPPEL_APP_KIND" == claude && "$slug" != "$(iab_slot_slug)" ]]; then
+        print -r -- "$INSTANCES_ROOT/$slug/official-engine-runtime"
+    else
+        print -r -- "$IAB_RUNTIME_FILE"
+    fi
+}
+
 write_iab_runtime_receipt() {
-    local slug="$1" pid="$2" build="$3" started staged
+    local slug="$1" pid="$2" build="$3" started staged receipt
+    receipt="$(runtime_receipt_path "$slug")"
     started="$(process_start_fingerprint "$pid")" || \
         die "the official ChatGPT engine launched but its process start could not be verified"
-    staged="$(/usr/bin/mktemp "${IAB_RUNTIME_FILE}.XXXXXXXX")" || \
+    staged="$(/usr/bin/mktemp "${receipt}.XXXXXXXX")" || \
         die "could not stage the official-engine runtime receipt"
     if ! printf '%s\t%s\t%s\t%s\n' "$slug" "$pid" "$started" "$build" > "$staged" || \
        ! /bin/chmod 600 "$staged" || \
-       ! /bin/mv "$staged" "$IAB_RUNTIME_FILE"; then
+       ! /bin/mv "$staged" "$receipt"; then
         /bin/rm -f "$staged"
         die "could not save the official-engine runtime receipt"
     fi
@@ -1054,9 +1067,10 @@ clear_iab_runtime_receipt() {
 }
 
 iab_runtime_pid_for() {
-    local dir="$1" slug pid started build extra actual_start current_build raw_pids raw_pid
-    [[ -r "$IAB_RUNTIME_FILE" ]] || return 1
-    IFS=$'\t' read -r slug pid started build extra < "$IAB_RUNTIME_FILE" || return 1
+    local dir="$1" slug pid started build extra actual_start current_build raw_pids raw_pid receipt
+    receipt="$(runtime_receipt_path "${dir:t}")"
+    [[ -r "$receipt" ]] || return 1
+    IFS=$'\t' read -r slug pid started build extra < "$receipt" || return 1
     [[ -z "$extra" && "$slug" == "${dir:t}" && "$pid" == <1-> && \
        ${#started} -eq 64 && "$started" != *[^a-f0-9]* && -n "$build" ]] && valid_source_build "$build" || return 1
     current_build="$(primary_version)"
@@ -1102,6 +1116,16 @@ write_iab_slot() {
 clear_iab_slot() {
     clear_iab_runtime_receipt
     /bin/rm -f "$IAB_SLOT_FILE" || die "could not clear the official-engine assignment"
+}
+
+clear_engine_assignment() {
+    local dir="$1"
+    if [[ "$DOPPEL_APP_KIND" == claude && "${dir:t}" != "$(iab_slot_slug)" ]]; then
+        /bin/rm -f "$dir/official-engine-runtime" "$dir/official-engine" || \
+            die "could not clear the official-engine assignment"
+    else
+        clear_iab_slot
+    fi
 }
 
 wait_for_vendor_profile_pid() {
@@ -1198,7 +1222,12 @@ launch_vendor_instance() {
 
     validate_vendor_app "$PRIMARY_APP" || \
         die "the official $VENDOR_LABEL engine is missing or failed vendor signature validation"
-    require_transparent_router_profile "$dir"
+    if [[ "$DOPPEL_APP_KIND" == claude && "${dir:t}" == "$(iab_slot_slug)" ]]; then
+        # Its existing router still knows this assignment and receipt.
+        require_compatible_transparent_router_profile "$dir"
+    else
+        require_transparent_router_profile "$dir"
+    fi
     require_claude_auth_idle
     # Never terminate an app merely because the user selected Launch. A profile
     # lock shared by the clone and vendor runtimes risks Chromium corruption;
@@ -1479,20 +1508,18 @@ cmd_browser_assign() {
     local quit_running=0
     if [[ "$DOPPEL_APP_KIND" == claude ]]; then
         [[ $# -eq 1 && "$1" != -* ]] || die "usage: doppel --app claude engine assign <name>"
-        local dir slug previous
+        local dir
         dir="$(instance_dir_for "$1")"
         validate_vendor_app "$PRIMARY_APP" || die "official Claude failed vendor signature validation"
-        require_transparent_router_profile "$dir"
-        slug="$(iab_slot_slug)"
-        if [[ -n "$slug" && "$slug" != "${dir:t}" ]]; then
-            previous="$INSTANCES_ROOT/$slug"
-            require_vendor_compatible_profile "$previous"
-            any_chatgpt_process_uses_profile "$previous" && die "Quit the previously assigned Claude profile before switching."
+        if instance_uses_vendor_engine "$dir"; then
+            print -r -- "official engine already assigned to: $(config_value "$dir" DOPPEL_DISPLAY_NAME)"
+            return 0
         fi
+        require_transparent_router_profile "$dir"
         if clone_instance_is_running "$dir" || any_chatgpt_process_uses_profile "$dir"; then
             die "Quit the Claude window using this profile before assigning the official engine."
         fi
-        write_iab_slot "${dir:t}"
+        (umask 077; : > "$dir/official-engine") || die "could not save the official-engine assignment"
         print -r -- "official engine assigned to: $(config_value "$dir" DOPPEL_DISPLAY_NAME)"
         return 0
     fi
@@ -1611,8 +1638,37 @@ cmd_browser_assign() {
     print -r -- "official engine assigned to: $name"
 }
 
+cmd_claude_engine_release() {
+    [[ $# -le 1 && "${1:-}" != -* ]] || die "usage: doppel --app claude engine release [<name>]"
+    local dir name
+    local -a assigned
+    if (( $# )); then
+        dir="$(instance_dir_for "$1")"
+        instance_uses_vendor_engine "$dir" || die "'$1' is already using the Doppel engine."
+    else
+        for dir in "$INSTANCES_ROOT"/*(N/); do
+            is_instance_dir "$dir" && instance_uses_vendor_engine "$dir" && assigned+=("$dir")
+        done
+        case ${#assigned} in
+            0) print -r -- "official engine is not assigned"; return 0 ;;
+            1) dir="$assigned[1]" ;;
+            *) die "Name the Claude profile to release when several use the official engine." ;;
+        esac
+    fi
+    name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
+    require_vendor_compatible_profile "$dir"
+    if any_chatgpt_process_uses_profile "$dir"; then
+        die "'$name' is using a Claude engine. Quit it before releasing the official engine."
+    fi
+    clear_engine_assignment "$dir"
+    print -r -- "official engine released from: $name"
+}
+
 cmd_browser_release() {
-    [[ "$DOPPEL_APP_KIND" != claude || $# -eq 0 ]] || die "usage: doppel --app claude engine release"
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        cmd_claude_engine_release "$@"
+        return
+    fi
     local quit_running=0 was_running=0
     if [[ "${1:-}" == "--quit-running" ]]; then
         quit_running=1; shift
@@ -1651,12 +1707,47 @@ cmd_browser_release() {
     print -r -- "official engine released from: $name"
 }
 
+cmd_claude_engine_status() {
+    local porcelain="$1" dir name state signature found=0
+    validate_vendor_app "$PRIMARY_APP" && signature="valid" || signature="invalid"
+    for dir in "$INSTANCES_ROOT"/*(N/); do
+        is_instance_dir "$dir" && instance_uses_vendor_engine "$dir" || continue
+        found=1
+        name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
+        if vendor_instance_is_running "$dir"; then
+            state="running"
+        elif [[ -n "$(raw_vendor_profile_pids "$dir")" ]]; then
+            state="untracked"
+        else
+            state="stopped"
+        fi
+        if (( porcelain )); then
+            printf 'assigned\t%s\t%s\t%s\t%s\t%s\n' "${dir:t}" "$name" "$state" "$signature" "$PRIMARY_APP"
+        elif [[ "$state" == "untracked" ]]; then
+            print -r -- "Official engine: $name (running outside Doppel; official engine signature $signature)"
+        else
+            print -r -- "Official engine: $name ($state; official engine signature $signature)"
+        fi
+    done
+    if (( ! found )); then
+        if (( porcelain )); then
+            print -r -- "unassigned"
+        else
+            print -r -- "Official engine: not assigned"
+        fi
+    fi
+}
+
 cmd_browser_status() {
     local porcelain=0 slug dir name state signature runtime_kind runtime_slug runtime_name runtime_pid
     if [[ "${1:-}" == "--porcelain" ]]; then
         porcelain=1; shift
     fi
     [[ $# -eq 0 ]] || die "usage: doppel browser status [--porcelain]"
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        cmd_claude_engine_status "$porcelain"
+        return
+    fi
     parse_vendor_runtime_snapshot "$(vendor_runtime_snapshot)"
     slug="$(iab_slot_slug)"
     if [[ -z "$slug" ]]; then
@@ -1677,15 +1768,7 @@ cmd_browser_status() {
     fi
     dir="$INSTANCES_ROOT/$slug"
     name="$(config_value "$dir" DOPPEL_DISPLAY_NAME)"
-    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
-        if vendor_instance_is_running "$dir"; then
-            state="running"
-        elif [[ -n "$(raw_vendor_profile_pids "$dir")" ]]; then
-            state="untracked"
-        else
-            state="stopped"
-        fi
-    elif [[ "$runtime_kind" != "none" && \
+    if [[ "$runtime_kind" != "none" && \
           ( "$runtime_kind" != "managed" || "$runtime_slug" != "$slug" ) ]]; then
         state="conflict"
     elif vendor_instance_is_running "$dir"; then
@@ -2081,7 +2164,7 @@ cmd_remove() {
     # before a later clear, recreating the same slug must not resurrect an old
     # browser-engine assignment.
     if (( was_iab )); then
-        clear_iab_slot
+        clear_engine_assignment "$dir"
     fi
 
     [[ -n "$bundle_id" ]] && sweep_staging "$DOPPEL_HOME/state/$bundle_id/Staging"
@@ -2847,10 +2930,13 @@ plan_vendor_update_restart() {
 # handed back for every call site to re-check.
 decide_vendor_update_restart() {
     if [[ "$DOPPEL_APP_KIND" == claude ]]; then
-        local assigned="$(iab_slot_slug)"
-        if [[ -n "$assigned" && -n "$(raw_vendor_profile_pids "$INSTANCES_ROOT/$assigned")" ]]; then
-            die "Quit the official Claude window using the assigned profile before updating."
-        fi
+        local dir
+        for dir in "$INSTANCES_ROOT"/*(N/); do
+            is_instance_dir "$dir" && instance_uses_vendor_engine "$dir" || continue
+            if [[ -n "$(raw_vendor_profile_pids "$dir")" ]]; then
+                die "Quit official Claude for '$(config_value "$dir" DOPPEL_DISPLAY_NAME)' before updating."
+            fi
+        done
         vendor_kind=none
         if bundle_app_is_running "$PRIMARY_APP"; then
             vendor_kind=bare
