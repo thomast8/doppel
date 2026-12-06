@@ -155,7 +155,8 @@ print("Creator Micro CLI QA passed")
 source = cli.read_text()
 functions = "\n".join(re.search(rf"^{name}\(\) \{{.*?^\}}", source, re.M | re.S)[0]
                       for name in ["reopen_clone_instances", "cmd_micro_change", "cmd_micro",
-                                   "cmd_browser_assign", "cmd_browser_release"])
+                                   "instance_uses_vendor_engine", "clear_engine_assignment",
+                                   "cmd_browser_assign", "cmd_claude_engine_release", "cmd_browser_release"])
 stubs = r'''
 set -eu
 INSTANCES_ROOT="$QA_ROOT/instances"
@@ -207,7 +208,7 @@ primary_version() { print -r -- 1; }
 
 def lifecycle(command, *, owner="old", browser="", running=(), vendor=(),
               refuse="", fail_launch="", success=True, events=(), expected_owner="old",
-              expected_browser=""):
+              expected_browser="", expected_claude=()):
     with tempfile.TemporaryDirectory(prefix="doppel-restart-") as scratch:
         root = Path(scratch)
         (root / "state").mkdir()
@@ -223,6 +224,7 @@ def lifecycle(command, *, owner="old", browser="", running=(), vendor=(),
                                 env={**os.environ, "QA_ROOT": scratch, "QA_REFUSE": refuse,
                                      "QA_FAIL_LAUNCH": fail_launch}, capture_output=True, text=True)
         assert (result.returncode == 0) == success, (command, result.stderr)
+        assert sorted(p.parent.name for p in root.glob("instances/*/official-engine")) == list(expected_claude), command
         log = root / "events"
         assert (log.read_text().splitlines() if log.exists() else []) == list(events), command
         for path, expected in [("owner", expected_owner), ("browser", expected_browser)]:
@@ -254,8 +256,10 @@ lifecycle("cmd_browser_release --quit-running", browser="old")
 lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", running=("new",), success=False)
 lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("new",), success=False)
 lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("old",), browser="old",
-          success=False, expected_browser="old")
-lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("other",), expected_browser="new")
+          expected_browser="old", expected_claude=("new",))
+lifecycle("DOPPEL_APP_KIND=claude cmd_browser_assign new", vendor=("other",), expected_claude=("new",))
+lifecycle("DOPPEL_APP_KIND=claude; cmd_browser_assign new; cmd_browser_release new",
+          vendor=("old",), browser="old", expected_browser="old")
 lifecycle("DOPPEL_APP_KIND=claude cmd_browser_release --quit-running", vendor=("old",), browser="old",
           success=False, expected_browser="old")
 print("Automatic restart lifecycle QA passed")
