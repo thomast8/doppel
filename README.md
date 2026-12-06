@@ -411,6 +411,12 @@ macOS delivers the callback to this one. To switch back, quit this window and ru
 `bin/doppel --app claude engine release "Claude Veridue"`. You can repeat the
 assignment for another profile and open both from the menu or their app icons.
 
+Open the actions menu next to a profile and choose **Add to Dock** to keep
+its launcher in the Dock. With an Official Claude profile running, choose
+**Open Claude Link…** in that profile’s actions and paste a project, thread,
+or chat link. Doppel delivers the link to the selected window. The system’s
+shared `claude://` handler still serves ordinary Claude and sign-in links.
+
 **Limitations.** Official Claude windows share the vendor's Dock and URL identity,
 macOS privacy permissions, Keychain access groups and app-group services. Each
 profile still has its own data directories. Claude’s Code settings control whether

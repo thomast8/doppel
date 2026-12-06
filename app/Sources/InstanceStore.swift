@@ -334,6 +334,31 @@ final class InstanceStore: ObservableObject {
         }
     }
 
+    func addToDock(_ instance: Instance) {
+        do {
+            let added = try DockShortcuts.add(URL(fileURLWithPath: instance.appPath, isDirectory: true),
+                                               name: instance.name)
+            Notifier.post(instance.name, added ? "Added to the Dock." : "Already in the Dock.")
+        } catch {
+            report(error.localizedDescription, for: "dock-\(instance.id)")
+        }
+    }
+
+    func openClaudeLink(_ instance: Instance) {
+        let alert = NSAlert()
+        alert.messageText = "Open a link in \(instance.name)"
+        alert.informativeText = "Paste a Claude project, thread or chat link."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+        field.placeholderString = "https://claude.ai/…"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Open Link")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard present(alert) == .alertFirstButtonReturn else { return }
+        let url = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        runCLI(instance.appKind.cliPrefix + ["open-link", instance.name, url], busyKey: instance.id)
+    }
+
     /// Brings an open clone forward without a CLI round trip. Anything this
     /// cannot find running, including a profile on the official engine, goes
     /// through launch, which activates what is already open.

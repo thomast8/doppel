@@ -1467,6 +1467,22 @@ cmd_list() {
     done
 }
 
+cmd_open_claude_link() {
+    [[ "$DOPPEL_APP_KIND" == claude && $# -eq 2 ]] || \
+        die "usage: doppel --app claude open-link <name> <url>"
+    local dir helper link pid
+    dir="$(instance_dir_for "$1")"
+    instance_uses_vendor_engine "$dir" || die "Choose Official Claude for '$1' before opening a link with this command."
+    require_claude_auth_idle
+    validate_vendor_app "$PRIMARY_APP" || die "official Claude failed vendor signature validation"
+    require_compatible_transparent_router_profile "$dir"
+    [[ -x "$PREBUILT_DIR/doppel-url-handler" ]] || compile_helpers
+    helper="$(helper_dir)/doppel-url-handler"
+    link="$("$helper" claude-link "$2")" || return 1
+    pid="$(iab_runtime_pid_for "$dir")" || die "Open '$1' through Doppel before opening its link."
+    "$helper" open-claude-link "$pid" "$link"
+}
+
 cmd_launch() {
     local dir
     dir="$(instance_dir_for "$1")"
@@ -4551,7 +4567,7 @@ if [[ "${1:-}" == "__iab-worker" ]]; then
         cmd_create|cmd_rebuild|cmd_edit|cmd_update_apply) require_claude_auth_idle ;;
     esac
     case "$IAB_WORKER_OPERATION" in
-        cmd_import_sessions_apply|cmd_auth_claim|cmd_auth_release|cmd_create|cmd_launch|cmd_route_launch|cmd_route_launch_in_place|cmd_rebuild|cmd_edit|cmd_remove|cmd_browser_assign|cmd_browser_release|cmd_micro_change|cmd_update_apply)
+        cmd_import_sessions_apply|cmd_auth_claim|cmd_auth_release|cmd_create|cmd_launch|cmd_open_claude_link|cmd_route_launch|cmd_route_launch_in_place|cmd_rebuild|cmd_edit|cmd_remove|cmd_browser_assign|cmd_browser_release|cmd_micro_change|cmd_update_apply)
             "$IAB_WORKER_OPERATION" "$@"
             exit $?
             ;;
@@ -4579,6 +4595,7 @@ case "${1:-}" in
     create) shift; with_iab_operation_lock cmd_create "$@" ;;
     list) shift; cmd_list "$@" ;;
     launch) [[ $# -eq 2 ]] || die "usage: doppel launch <name>"; with_iab_operation_lock cmd_launch "$2" ;;
+    open-link) shift; with_iab_operation_lock cmd_open_claude_link "$@" ;;
     rebuild) [[ $# -eq 2 ]] || die "usage: doppel rebuild <name>"; with_iab_operation_lock cmd_rebuild "$2" ;;
     edit) shift; with_iab_operation_lock cmd_edit "$@" ;;
     import-sessions) shift; cmd_import_sessions "$@" ;;
@@ -4590,5 +4607,5 @@ case "${1:-}" in
     native-tools) shift; cmd_native_tools "$@" ;;
     remote) shift; cmd_remote "$@" ;;
     prune) shift; [[ $# -le 1 ]] || die "usage: doppel prune [<name>]"; cmd_prune "${1:-}" ;;
-    *) die "usage: doppel [--app chatgpt|claude] {create|list|launch|rebuild|edit|import-sessions|remove|update|permissions|engine|micro|native-tools|remote|prune} ..." ;;
+    *) die "usage: doppel [--app chatgpt|claude] {create|list|launch|open-link|rebuild|edit|import-sessions|remove|update|permissions|engine|micro|native-tools|remote|prune} ..." ;;
 esac
