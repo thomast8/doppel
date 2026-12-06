@@ -86,8 +86,22 @@ engine_status="$(claude_cli engine status --porcelain)"
 [[ "$engine_status" == *$'assigned\t'"$second_slug"$'\t'"$SECOND"$'\trunning\tvalid\t'* ]]
 [[ "$(claude_cli launch "$NAME Renamed")" == "already running with official engine: $NAME Renamed" ]]
 [[ "$(claude_cli launch "$SECOND")" == "already running with official engine: $SECOND" ]]
+# Installing a newer manager does not rebuild the assigned launchers.
+# A different digest reproduces that boundary with the same release code.
+mkdir -p "$WORK/new-manager/bin"
+ln -s "$REPO_ROOT/engine" "$WORK/new-manager/engine"
+cp "$REPO_ROOT/bin/doppel" "$WORK/new-manager/bin/doppel"
+print -r -- "# next Doppel release" >> "$WORK/new-manager/bin/doppel"
+updated_cli() { "$WORK/new-manager/bin/doppel" --app claude "$@"; }
+[[ "$(updated_cli launch "$SECOND")" == "already running with official engine: $SECOND" ]]
 if claude_cli engine release; then print -u2 -- "Released an ambiguous assignment"; exit 1; fi
 if claude_cli engine release "$SECOND"; then print -u2 -- "Released a running profile"; exit 1; fi
+/bin/kill -TERM "$second_official_pid"
+for attempt in {1..80}; do /bin/kill -0 "$second_official_pid" 2>/dev/null || break; sleep .25; done
+[[ "$(updated_cli launch "$SECOND")" == "launched with official engine: $SECOND" ]]
+IFS=$'\t' read -r _ second_official_pid _ _ < "$DOPPEL_HOME/instances/$second_slug/official-engine-runtime"
+TEST_PIDS+=("$second_official_pid")
+[[ "$(/bin/ps -p "$second_official_pid" -o command=)" == *"--user-data-dir=$WORK/profile-b" ]]
 /bin/kill -TERM "$second_official_pid"
 for attempt in {1..80}; do /bin/kill -0 "$second_official_pid" 2>/dev/null || break; sleep .25; done
 claude_cli engine release "$SECOND"

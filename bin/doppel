@@ -1222,8 +1222,9 @@ launch_vendor_instance() {
 
     validate_vendor_app "$PRIMARY_APP" || \
         die "the official $VENDOR_LABEL engine is missing or failed vendor signature validation"
-    if [[ "$DOPPEL_APP_KIND" == claude && "${dir:t}" == "$(iab_slot_slug)" ]]; then
-        # Its existing router still knows this assignment and receipt.
+    if [[ "$DOPPEL_APP_KIND" == claude ]]; then
+        # Assignment verifies that the launcher understands the saved choice.
+        # A later Doppel update must accept that self-consistent launcher.
         require_compatible_transparent_router_profile "$dir"
     else
         require_transparent_router_profile "$dir"
