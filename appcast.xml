@@ -6,6 +6,21 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.9</title>
+            <pubDate>Sun, 06 Dec 2026 19:29:54 +0000</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>54</sparkle:version>
+            <sparkle:shortVersionString>2.3.9</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.9
+
+You can now run several Claude profiles in Official Claude at the same time. Choose Official Claude in each profile’s Engine setting, then open each profile from Doppel or its usual app icon. Each profile keeps its own account and chats.
+
+If you need to sign in again, open that profile on its own so Claude sends the sign-in link to the right window.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.9/Doppel-2.3.9-macOS.zip" length="8793341" type="application/octet-stream" sparkle:edSignature="wNP4M0t1UaDXdqATy0eUp2l/StyDcrQsTJRNcYmFic6mnl6od1QALKQpi7YBwHdLQ1NN6RMzvLve0awkfFXqCQ=="/>
+        </item>
+        <item>
             <title>2.3.8</title>
             <pubDate>Fri, 04 Dec 2026 15:19:24 +0000</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -30,21 +45,6 @@ When Claude asks you to confirm that it can quit, Doppel waits for your answer b
 Choosing Official Claude for an instance now works straight after a Doppel or Claude update. When the instance has to be rebuilt first, Doppel offers Rebuild and Switch, which quits the instance, rebuilds it, and opens the same profile in the official Claude app. If switching fails, the reason now appears under Engine in the instance's settings.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.7/Doppel-2.3.7-macOS.zip" length="8779615" type="application/octet-stream" sparkle:edSignature="sCsnDGT6rZkTtvph6ujkm5mZofx1NoGFvCXPVERoDJ9S4JpnKJYQP44Ol5foPcj79rNe2o2RnapS4870ASx/CA=="/>
-        </item>
-        <item>
-            <title>2.3.6</title>
-            <pubDate>Fri, 04 Dec 2026 13:00:15 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>51</sparkle:version>
-            <sparkle:shortVersionString>2.3.6</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.6
-
-A Claude instance can now run in the official Claude app. Choose Official Claude under Engine in the instance's settings, which you need for Claude projects and device access. Doppel quits the instance's own window first and reopens the same profile in Claude. Choose Doppel engine to switch back.
-
-Rebuilding an instance after an update no longer fails at random with "Patching the instance OAuth callback routing failed." The same fix stops the update check from refusing a compatible Claude build without giving a reason.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.6/Doppel-2.3.6-macOS.zip" length="8764695" type="application/octet-stream" sparkle:edSignature="fd2k2p22aNlm7bad6cPnX25kdrVpvpChzF24wf/Qz44w83koxAyr0ZB2iyp9OH5OTCH/6xyJ2KqfkbcrOaBkCA=="/>
         </item>
     </channel>
 </rss>
