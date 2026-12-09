@@ -9,6 +9,12 @@ test:
     ./qa/release-notes.zsh
     zsh ./qa/stopped-helper.zsh
 
+qa-plist:
+    ./qa/plist-value.zsh
+
+qa-helper-minos:
+    ./qa/helper-minos.zsh
+
 qa:
     ./qa/deep-link.zsh
     ./qa/e2e.zsh
