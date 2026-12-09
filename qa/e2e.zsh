@@ -17,6 +17,10 @@ setopt PIPE_FAIL
 readonly REPO_ROOT="${0:A:h:h}"
 CLI="$REPO_ROOT/bin/doppel"
 [[ "${1:-}" == "--cli" ]] && CLI="$2"
+# The engine version is asserted from the engine that ships beside this CLI, so
+# bumping ENGINE_VERSION does not leave a stale literal in this test.
+readonly ENGINE_VERSION_FILE="${CLI:A:h:h}/engine/doppel-engine.zsh"
+readonly EXPECTED_ENGINE_VERSION="$(/usr/bin/sed -n 's/^readonly ENGINE_VERSION="\([0-9][0-9]*\)"$/\1/p' "$ENGINE_VERSION_FILE")"
 
 readonly NAME="Doppel QA $$"
 readonly RENAMED="Doppel QA Renamed $$"
@@ -182,7 +186,7 @@ check "registered OAuth callback scheme remains eligible" \
     "$(plist "$APP" CFBundleURLTypes.0.CFBundleURLSchemes.1)" "codex"
 check "deep-link patch recorded" "$(plist "$APP" DoppelDeepLinkScheme)" "codex-$SLUG"
 ROUTER_HASH="$(/usr/bin/shasum -a 256 "$CLI" | /usr/bin/awk '{print $1}')"
-check "transparent engine router version" "$(plist "$APP" DoppelEngineVersion)" "34"
+check "transparent engine router version" "$(plist "$APP" DoppelEngineVersion)" "$EXPECTED_ENGINE_VERSION"
 check "transparent engine router hash recorded" "$(plist "$APP" DoppelRouterSHA256)" "$ROUTER_HASH"
 if [[ -x "$APP/Contents/Resources/Doppel/bin/doppel" && \
       -x "$APP/Contents/Resources/Doppel/engine/doppel-engine.zsh" && \
@@ -306,7 +310,7 @@ fi
 # a locally signed framework. Require a renderer that survives startup too.
 renderer_pid=""
 for tick in {1..15}; do
-    renderer_pid="$(/usr/bin/pgrep -f "${RENAMED_APP}/Contents/Frameworks/.*Helpers/Codex [(]Renderer[)].app/Contents/MacOS/" | /usr/bin/head -1)"
+    renderer_pid="$(/usr/bin/pgrep -f "${RENAMED_APP}/Contents/Frameworks/.*Helpers/Codex [(](Aperitif )?Renderer[)].app/Contents/MacOS/" | /usr/bin/head -1)"
     [[ -n "$renderer_pid" ]] && break
     /bin/sleep 1
 done

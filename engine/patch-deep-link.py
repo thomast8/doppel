@@ -694,6 +694,54 @@ def runtime_root_members(archive: Archive) -> tuple[list[tuple[Member, bytes, bo
     return found, sites
 
 
+# The local Work executor keeps a per-Mac installation id. On macOS it reads
+# the id from the Keychain whenever the bundle carries a provisioning profile,
+# and falls back to the plaintext file only when the build is production and
+# the profile is absent. The fallback test compares the build flavor with the
+# ``Dev`` enum constant, which is always "dev", so the fallback is dead code:
+# every packaged clone takes the Keychain path. A clone cannot carry the
+# vendor's keychain-access-groups entitlement (macOS requires a provisioning
+# profile for it and kills an ad-hoc/local signature that claims it), so the
+# executor fails with errSecMissingEntitlement (-34018). Make the fallback
+# reachable; the build also removes the vendor's embedded profile so the
+# profile test below succeeds.
+EXECUTOR_LEGACY_ID = b"codex-tpp-local-executor-installation-id"
+EXECUTOR_FALLBACK = re.compile(rb'"prod"===([A-Za-z_$][\w$]*\.)+Dev(?=&&)')
+# A later vendor build may correct the comparison itself by using the ``Prod``
+# constant. That already makes the plaintext fallback reachable, so leave it.
+EXECUTOR_FIXED = re.compile(rb'"prod"===([A-Za-z_$][\w$]*\.)+Prod(?=&&)')
+EXECUTOR_FALLBACK_MARKER = b"/*Doppel:local-executor-fallback*/"
+
+
+def patched_executor(data: bytes) -> bytes:
+    return EXECUTOR_FALLBACK.sub(lambda match: b"!0" + EXECUTOR_FALLBACK_MARKER, data)
+
+
+def locate_executor_member(archive: Archive) -> tuple[Member, bytes, bool] | None:
+    """Return the executor installation-id member, or None on an unknown build."""
+    found: list[tuple[Member, bytes, bool]] = []
+    for member in members(archive):
+        if not member.path.endswith(".js") or member.size == 0:
+            continue
+        data = read_member(archive, member)
+        if EXECUTOR_LEGACY_ID not in data:
+            continue
+        if EXECUTOR_FALLBACK_MARKER in data or EXECUTOR_FIXED.search(data):
+            found.append((member, data, True))
+            continue
+        matches = list(EXECUTOR_FALLBACK.finditer(data))
+        if len(matches) > 1:
+            raise PatchError(
+                f"found {len(matches)} local executor fallbacks in {member.path}; "
+                "refusing an ambiguous patch"
+            )
+        if matches:
+            found.append((member, data, False))
+    if len(found) > 1:
+        raise PatchError("found multiple local executor installation-id members")
+    return found[0] if found else None
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -807,6 +855,14 @@ def patch(path: Path) -> str:
     if micro is not None and not micro[2]:
         rewrite_archive(archive, micro[0], micro[1])
 
+    archive = read_archive(path)
+    executor = locate_executor_member(archive)
+    if executor is None:
+        print("patch-deep-link: warning: local Work executor fallback not found; "
+              "the executor may fail to start on this build", file=sys.stderr)
+    elif not executor[2]:
+        rewrite_archive(archive, executor[0], patched_executor(executor[1]))
+
     # Rewriting one member moves every later offset, so reread between members.
     while True:
         archive = read_archive(path)
@@ -855,6 +911,14 @@ def verify(path: Path) -> str:
         if not runtime_patched:
             raise PatchError("the clone still installs its Codex runtime in the shared home cache")
         verify_member_integrity(member.entry, data)
+
+    executor = locate_executor_member(archive)
+    if executor is not None:
+        if not executor[2]:
+            print("patch-deep-link: warning: the local Work executor fallback is unpatched",
+                  file=sys.stderr)
+        else:
+            verify_member_integrity(executor[0].entry, executor[1])
     return digest(archive.header_json)
 
 

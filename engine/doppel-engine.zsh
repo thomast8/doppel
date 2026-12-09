@@ -11,7 +11,7 @@
 set -u
 setopt PIPE_FAIL
 
-readonly ENGINE_VERSION="34"
+readonly ENGINE_VERSION="35"
 
 # When this engine copy runs from inside an installed bundle, environment
 # overrides are ignored: otherwise a same-uid process could point a
@@ -349,6 +349,10 @@ instance_is_healthy_checks() {
     [[ "$(plist_value "$info" DoppelSourceBundleVersion)" == "$expected_version" ]] || return 1
     [[ "$(plist_value "$info" DoppelSourceExecutableSHA256)" == "$expected_hash" ]] || return 1
     if [[ "$DOPPEL_APP_KIND" == chatgpt ]]; then
+    # The vendor's provisioning profile makes the local Work executor read its
+    # installation id from the Keychain, which a clone cannot do (see the asar
+    # patch). An instance that still carries it is rebuilt.
+    [[ ! -e "$app/Contents/embedded.provisionprofile" ]] || return 1
     [[ "$(plist_value "$info" LSEnvironment.CODEX_ELECTRON_USER_DATA_PATH)" == "$DOPPEL_PROFILE_ROOT" ]] || return 1
     [[ "$(plist_value "$info" LSEnvironment.CODEX_HOME)" == "$AGENT_HOME" ]] || return 1
     [[ "$(plist_value "$info" LSEnvironment.CODEX_SPARKLE_ENABLED)" == "false" ]] || return 1
@@ -544,6 +548,15 @@ build_instance() {
         fail_closed "The primary app changed while the staged copy was being created."
     [[ "$(sha256_file "$target/Contents/MacOS/$PRIMARY_EXECUTABLE")" == "$executable_hash" ]] || \
         fail_closed "The primary executable changed while the staged copy was being created."
+
+    # A clone is signed with a local identity, so it cannot carry the vendor's
+    # keychain-access-groups entitlement. With the vendor profile present the
+    # local Work executor takes its Keychain path and fails with
+    # errSecMissingEntitlement. Without the profile it uses the plaintext
+    # installation id (the asar patch makes that fallback reachable).
+    if [[ "$DOPPEL_APP_KIND" == chatgpt ]]; then
+        /bin/rm -f "$target/Contents/embedded.provisionprofile"
+    fi
 
     local embedded="$target/Contents/Resources/Doppel"
     mkdir -p "$embedded/bin" "$embedded/assets" "$embedded/engine"

@@ -150,15 +150,33 @@ else
 fi
 
 # The runtime root moves, the plugin marketplace copy beneath it does not: the
-# Codex CLI only trusts that copy at the real ~/.cache path.
-RUNTIME_ROOTS="$(count_marker '\(process\.env\.DOPPEL_CODEX_RUNTIMES_ROOT\|\|[A-Za-z_$][A-Za-z0-9_$]*\.default\.join\([A-Za-z_$][A-Za-z0-9_$]*\.default\.homedir\(\),`\.cache`,`codex-runtimes`\)\)' regex)"
+# Codex CLI only trusts that copy at the real ~/.cache path. The site count
+# grows with each vendor release, so assert the invariant rather than one
+# build's total: every DOPPEL_CODEX_RUNTIMES_ROOT marker must wrap a bare root
+# expression (the regex stops before the plugin/language-server arguments) and
+# at least one unpatched plugin copy must remain. Quoting is either backtick or
+# double quote depending on the bundler.
+RUNTIME_ROOTS="$(count_marker '\(process\.env\.DOPPEL_CODEX_RUNTIMES_ROOT\|\|(?:[A-Za-z_$][A-Za-z0-9_$]*\.default|[A-Za-z_$][A-Za-z0-9_$]*\(\))\.join\((?:[A-Za-z_$][A-Za-z0-9_$]*\.default|[A-Za-z_$][A-Za-z0-9_$]*\(\))\.homedir\(\),[\x60"]\.cache[\x60"],[\x60"]codex-runtimes[\x60"]\)\)' regex)"
 RUNTIME_MARKERS="$(count_marker 'DOPPEL_CODEX_RUNTIMES_ROOT')"
-PLUGIN_COPIES="$(count_marker 'homedir\(\),`\.cache`,`codex-runtimes`,[A-Za-z_$][A-Za-z0-9_$.]*,`plugins`' regex)"
-if [[ "$RUNTIME_ROOTS" == "4" && "$RUNTIME_MARKERS" == "4" && "$PLUGIN_COPIES" == "1" ]]; then
+PLUGIN_COPIES="$(count_marker 'homedir\(\),[\x60"]\.cache[\x60"],[\x60"]codex-runtimes[\x60"],[A-Za-z_$][A-Za-z0-9_$.]*,[\x60"]plugins[\x60"]' regex)"
+if [[ "$RUNTIME_ROOTS" -eq "$RUNTIME_MARKERS" && "$RUNTIME_MARKERS" -ge 4 && "$PLUGIN_COPIES" -ge 1 ]]; then
     pass "the clone keeps its own Codex runtime but the shared plugin copy"
 else
     fail "the clone keeps its own Codex runtime but the shared plugin copy" \
         "found $RUNTIME_ROOTS patched roots, $RUNTIME_MARKERS markers, $PLUGIN_COPIES plugin copies"
+fi
+
+# The vendor gates the executor's plaintext installation id behind a
+# build-flavor test that compares against the ``Dev`` constant, so the fallback
+# can never run and every clone reaches for the Keychain entitlement it cannot
+# have. The patch must make that branch reachable exactly once.
+EXECUTOR_MARKERS="$(count_marker 'Doppel:local-executor-fallback')"
+EXECUTOR_LEGACY="$(count_marker 'codex-tpp-local-executor-installation-id')"
+if [[ "$EXECUTOR_MARKERS" == "1" && "$EXECUTOR_LEGACY" == "1" ]]; then
+    pass "the local Work executor can fall back to its plaintext installation id"
+else
+    fail "the local Work executor can fall back to its plaintext installation id" \
+        "found $EXECUTOR_MARKERS fallback markers and $EXECUTOR_LEGACY installation-id sites"
 fi
 
 # Everything above runs against whichever vendor build happens to be installed,
@@ -230,6 +248,19 @@ for build, sample in runtime_roots.items():
 for build, sample in not_runtime_roots.items():
     if patcher.UNPATCHED_RUNTIME_ROOT.findall(sample):
         missed.append(f"runtime root overmatch {build}")
+executor_fallbacks = {
+    "current": b'null==e&&"prod"===tg.x1u.Dev&&!await async function(){',
+    "long names": b'null==e&&"prod"===r.X1u.Dev&&!await async function(){',
+}
+for build, sample in executor_fallbacks.items():
+    patched = patcher.patched_executor(sample)
+    if patched.count(patcher.EXECUTOR_FALLBACK_MARKER) != 1 or b'"prod"===' in patched:
+        missed.append(f"executor fallback {build}")
+    if patcher.patched_executor(patched) != patched:
+        missed.append(f"executor fallback idempotence {build}")
+fixed_executor = b'null==e&&"prod"===tg.x1u.Prod&&!await async function(){'
+if patcher.patched_executor(fixed_executor) != fixed_executor or not patcher.EXECUTOR_FIXED.search(fixed_executor):
+    missed.append("executor fixed shape")
 for build, sample in oauth.items():
     if len(patcher.OAUTH_CALLBACK_HANDLER.findall(sample)) + len(patcher.OAUTH_CALLBACK_GETTER.findall(sample)) != 1:
         missed.append(f"oauth {build}")
