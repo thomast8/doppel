@@ -1046,6 +1046,63 @@ codex_micro_channel() {
     return 0
 }
 
+# The primary app's local MCP servers live in its own CODEX_HOME. A clone has an
+# independent CODEX_HOME, so an HTTP server another app registered there (for
+# example a loopback browser endpoint) is invisible to the clone and its tools
+# silently go missing. Carry those loopback endpoints across on every launch,
+# without touching stdio servers or anything that points off the machine.
+clone_local_mcp_sections() {
+    local source="$HOME/.codex/config.toml" target="$AGENT_HOME/config.toml"
+    [[ -r "$source" && "$source" != "$target" ]] || return 0
+    /usr/bin/awk -v target="$target" '
+        BEGIN {
+            while ((getline line < target) > 0) {
+                if (line ~ /^\[mcp_servers\.[^]]+\]\r?$/) present[line] = 1
+            }
+            close(target)
+        }
+        function flush() {
+            if (keep && !(header in present)) printf "%s", block
+            header = ""; block = ""; keep = 0
+        }
+        /^\[/ { flush(); header = $0; block = $0 ORS; next }
+        {
+            if (header == "") next
+            block = block $0 ORS
+            if ($0 ~ /^[ \t]*url[ \t]*=[ \t]*"https?:\/\/(127\.0\.0\.1|localhost)(:[0-9]+)?(\/|")/) keep = 1
+        }
+        END { flush() }
+    ' "$source"
+}
+
+sync_clone_local_mcp_servers() {
+    local target="$AGENT_HOME/config.toml" tmp sections
+    [[ "$DOPPEL_APP_KIND" == codex ]] || return 0
+    sections="$(clone_local_mcp_sections)" || return 0
+    [[ -n "$sections" ]] || return 0
+    if [[ ! -e "$target" ]]; then
+        ( umask 077; print -r -- "$sections" > "$target" ) || return 0
+        log_message "Seeded the clone's Codex config with the primary app's local MCP servers"
+        return 0
+    fi
+    tmp="$(/usr/bin/mktemp "${target}.XXXXXX")" || return 0
+    if ! /bin/cp "$target" "$tmp"; then
+        /bin/rm -f "$tmp"
+        return 0
+    fi
+    # The append must start on a fresh line and stay inside the same file, so a
+    # half-written config never reaches the vendor app.
+    if [[ -s "$tmp" && "$(/usr/bin/tail -c 1 "$tmp")" != $'\n' ]]; then
+        print -r -- "" >> "$tmp"
+    fi
+    print -r -- "$sections" >> "$tmp"
+    if /bin/mv "$tmp" "$target"; then
+        log_message "Added the primary app's local MCP servers to the clone's Codex config"
+    else
+        /bin/rm -f "$tmp"
+    fi
+}
+
 exec_clone_binary() {
     local app="$1" channel
     shift
@@ -1056,6 +1113,7 @@ exec_clone_binary() {
         fail_closed "The preserved Claude executable could not be started."
     fi
     mkdir -p "$DOPPEL_PROFILE_ROOT" "$AGENT_HOME"
+    sync_clone_local_mcp_servers
     unset DOPPEL_CODEX_MICRO DOPPEL_MICRO_CHANNEL
     channel="$(codex_micro_channel)"
     if [[ -n "$channel" ]]; then
