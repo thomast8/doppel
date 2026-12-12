@@ -766,11 +766,8 @@ build_instance() {
 # byte-identical.
 restyle_instance() {
     local app="$1"
-    if [[ -n "$WORK_TEAM" ]]; then
-        /usr/bin/cmp -s "$WORK_PROFILE" "$app/Contents/Helpers/Work.app/Contents/embedded.provisionprofile" || \
-            fail_closed "Rebuild the instance to apply its Work provisioning profile."
-    elif [[ -e "$app/Contents/Resources/Doppel/work.provisionprofile" ]]; then
-        fail_closed "Rebuild the instance to remove Work provisioning."
+    if [[ -n "$WORK_TEAM" || -e "$app/Contents/Resources/Doppel/work.provisionprofile" ]]; then
+        fail_closed "Work profiles need a rebuild to update the nested app and its signature."
     fi
     [[ -d "$app" ]] || fail_closed "There is no bundle to restyle at $app"
     [[ -x "$(clone_executable "$app")" ]] || \
