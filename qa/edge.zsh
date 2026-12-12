@@ -307,6 +307,7 @@ RUNNING_APP="$SCRATCH/Running Probe.app"
 /bin/cp "$PROBE_APP/Contents/MacOS/ChatGPT" "$RUNNING_APP/Contents/MacOS/ChatGPT.real"
 is_running() {
     RUNNING_CLI="$CLI" RUNNING_APP="$RUNNING_APP" /bin/zsh -c '
+        source "${RUNNING_CLI:h:h}/engine/vendor.zsh"
         eval "$(/usr/bin/sed -n -e "/^chatgpt_process_candidates() {/,/^}/p" \
             -e "/^clone_instance_is_running() {/,/^}/p" "$RUNNING_CLI")"
         app_path_for() { print -r -- "$RUNNING_APP" }
@@ -378,6 +379,7 @@ REAP_FUNCS='/^reapable_bundle_path() {/,/^}/p;/^bundle_pids() {/,/^}/p'
 REAP_FUNCS="$REAP_FUNCS;/^bundle_app_is_running() {/,/^}/p"
 REAP_FUNCS="$REAP_FUNCS;/^reap_bundle_processes() {/,/^}/p;/^quit_instance() {/,/^}/p"
 SNAPSHOT_CLI="$CLI" HELPER_APP="$HELPER_APP" REAP_FUNCS="$REAP_FUNCS" /bin/zsh -c '
+    source "${SNAPSHOT_CLI:h:h}/engine/vendor.zsh"
     body="$(/usr/bin/sed -n "$REAP_FUNCS" "$SNAPSHOT_CLI")"
     [[ -n "$body" ]] || { print -r -- "quit_instance not found in $SNAPSHOT_CLI"; exit 1 }
     die() { print -u2 -r -- "die: $*"; exit 1 }
@@ -487,6 +489,7 @@ check "and it never reaches the reap step" \
 BYSTANDER_PID=$!
 REAP_REFUSED="$(SNAPSHOT_CLI="$CLI" REAP_FUNCS="$REAP_FUNCS" /bin/zsh -c '
     set -u
+    source "${SNAPSHOT_CLI:h:h}/engine/vendor.zsh"
     body="$(/usr/bin/sed -n "$REAP_FUNCS" "$SNAPSHOT_CLI")"
     [[ -n "$body" ]] || { print -r -- "missing"; exit 0 }
     eval "$body"

@@ -13,6 +13,9 @@ cli = repo / 'bin/doppel'
 source = (repo / 'engine/doppel-engine.zsh').read_text()
 functions = '\n'.join(re.search(rf'^{name}\(\) \{{.*?^\}}', source, re.M | re.S)[0]
                       for name in ('route_managed_engine', 'consume_clone_launch_authorization', 'exec_clone_binary'))
+vendor = (repo / 'engine' / 'vendor.zsh').read_text()
+clone_executable = re.search(r'^clone_executable\(\) \{.*?^\}', vendor, re.M | re.S)[0]
+functions += '\n' + clone_executable
 
 def wait_for(predicate, label):
     deadline = time.monotonic() + 12
@@ -135,6 +138,7 @@ exec_clone_binary "$DOPPEL_QA_APP" "$@"
 set -eu
 app="$1"; lock="$2"; checkpoint="$3"; gate="$4"
 polls=0
+PRIMARY_EXECUTABLE=ChatGPT
 process_start_fingerprint() { print -r -- frozen; }
 qa_lsof() {
     if (( polls < 350 )); then print -r -- n/bin/zsh
@@ -147,7 +151,7 @@ qa_poll() {
         while [[ ! -e "$gate" ]]; do /bin/sleep .01; done
     fi
 }
-''' + waiter + '''
+''' + clone_executable + '\n' + waiter + '''
 mkdir "$lock"
 print -r -- "$$" > "$lock/pid"
 trap 'rm -f "$lock/pid"; rmdir "$lock"' EXIT
