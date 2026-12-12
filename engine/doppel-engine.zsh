@@ -96,13 +96,41 @@ detect_sign_identity() {
         "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | \
         /usr/bin/awk '/^SHA-1 hash:/ {print $3; exit}'
 }
-SIGN_LEAF_SHA1="${DOPPEL_SIGN_LEAF_SHA1:-$(detect_sign_identity)}"
-if [[ -n "$SIGN_LEAF_SHA1" ]]; then
-    readonly SIGN_IDENTITY="${DOPPEL_SIGN_IDENTITY:-$SIGN_LEAF_SHA1}"
+# This per-instance profile is opt-in. Its sealed copy lets the launcher
+# verify and repair the app using the same identity as the CLI.
+readonly WORK_PROFILE="$ASSET_ROOT/work.provisionprofile"
+WORK_TEAM=""
+SIGN_LEAF_SHA1=""
+if [[ -f "$WORK_PROFILE" ]]; then
+    [[ "$DOPPEL_APP_KIND" == chatgpt ]] || {
+        print -u2 "Doppel: Work provisioning is only supported for ChatGPT."
+        exit 1
+    }
+    work_identity="$(/usr/bin/security cms -D -i "$WORK_PROFILE" | /usr/bin/python3 -I -c '
+import hashlib, plistlib, re, sys
+try:
+    profile = plistlib.loads(sys.stdin.buffer.read())
+    ent = profile["Entitlements"]
+    team = ent["com.apple.developer.team-identifier"]
+    app = team + "." + sys.argv[1]
+    cert, = profile["DeveloperCertificates"]
+    assert re.fullmatch(r"[A-Z0-9]{10}", team) and team != sys.argv[2]
+    assert ent["com.apple.application-identifier"] == app
+    assert {app, team + ".*"}.intersection(ent["keychain-access-groups"])
+except (AssertionError, KeyError, TypeError, ValueError, plistlib.InvalidFileException):
+    sys.exit(1)
+print(team, hashlib.sha1(cert).hexdigest().upper())
+' "$DOPPEL_BUNDLE_ID" "$PRIMARY_TEAM_ID")" || {
+        print -u2 "Doppel: The Work profile must authorize this exact bundle ID and its own Keychain group."
+        exit 1
+    }
+    read -r WORK_TEAM SIGN_LEAF_SHA1 <<< "$work_identity"
+    readonly SIGN_IDENTITY="$SIGN_LEAF_SHA1"
 else
-    readonly SIGN_IDENTITY="${DOPPEL_SIGN_IDENTITY:--}"
+    SIGN_LEAF_SHA1="${DOPPEL_SIGN_LEAF_SHA1:-$(detect_sign_identity)}"
+    readonly SIGN_IDENTITY="${DOPPEL_SIGN_IDENTITY:-${SIGN_LEAF_SHA1:--}}"
 fi
-readonly SIGN_LEAF_SHA1
+readonly SIGN_LEAF_SHA1 WORK_TEAM
 
 mkdir -p "$STATE_ROOT"
 
@@ -238,7 +266,7 @@ prune_state() {
 is_doppel_instance() {
     local app="$1"
     [[ -e "$app" ]] || return 0
-    [[ -x "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" ]] && return 0
+    [[ -x "$(clone_executable "$app")" ]] && return 0
     [[ -n "$(plist_value "$app/Contents/Info.plist" DoppelSigningIdentifier)" ]] && return 0
     return 1
 }
@@ -338,7 +366,7 @@ instance_is_healthy() {
 
     [[ -d "$app" ]] || return 1
     [[ -x "$app/Contents/MacOS/$PRIMARY_EXECUTABLE" ]] || return 1
-    [[ -x "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" ]] || return 1
+    [[ -x "$(clone_executable "$app")" ]] || return 1
     /usr/bin/xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
     /usr/bin/xattr -d com.apple.ResourceFork "$app" 2>/dev/null || true
     [[ "$(plist_value "$info" CFBundleIdentifier)" == "$DOPPEL_BUNDLE_ID" ]] || return 1
@@ -370,6 +398,13 @@ instance_is_healthy() {
     [[ "$(plist_value "$info" DoppelRouterSHA256)" == "$expected_router_hash" ]] || return 1
     [[ "$(sha256_file "$app/Contents/Resources/Doppel/bin/doppel" 2>/dev/null)" == \
        "$expected_router_hash" ]] || return 1
+
+    if [[ -n "$WORK_TEAM" ]]; then
+        /usr/bin/cmp -s "$WORK_PROFILE" "$app/Contents/Helpers/Work.app/Contents/embedded.provisionprofile" || return 1
+        /usr/bin/cmp -s "$WORK_PROFILE" "$app/Contents/Resources/Doppel/work.provisionprofile" || return 1
+    else
+        [[ ! -e "$app/Contents/Resources/Doppel/work.provisionprofile" ]] || return 1
+    fi
 
     # This runs on every launch, so it is one verification rather than two, and
     # not --deep: the bundle seal already covers every nested file, so tampering
@@ -501,6 +536,15 @@ if bad or ent.get("com.apple.security.cs.disable-library-validation") is not Tru
 PYVERIFY
 }
 
+add_work_entitlements() {
+    [[ -n "$WORK_TEAM" ]] || return 0
+    local app_id="$WORK_TEAM.$DOPPEL_BUNDLE_ID"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $app_id" \
+        -c "Add :com.apple.developer.team-identifier string $WORK_TEAM" \
+        -c "Add :keychain-access-groups array" \
+        -c "Add :keychain-access-groups:0 string $app_id" "$1"
+}
+
 write_claude_config() {
     [[ "$DOPPEL_APP_KIND" == claude ]] || return 0
     /usr/bin/python3 - "$1/Contents/Resources/Doppel/claude.json" "$DOPPEL_DISPLAY_NAME" \
@@ -547,6 +591,10 @@ build_instance() {
     mkdir -p "$embedded/bin" "$embedded/assets" "$embedded/engine"
     /bin/cp "$ASSET_ROOT/doppel-engine.zsh" "$ASSET_ROOT/vendor.zsh" "$ASSET_ROOT/claude-profile.cjs" "$CONFIG_FILE" "$DEEP_LINK_PATCHER" "$embedded/" || \
         fail_closed "Embedding the self-healing engine failed."
+    if [[ -n "$WORK_TEAM" ]]; then
+        /bin/cp "$WORK_PROFILE" "$embedded/work.provisionprofile" || \
+            fail_closed "Embedding the Work provisioning profile failed."
+    fi
     /bin/cp "$LAUNCHER" "$ALERT_HELPER" "$URL_HANDLER_HELPER" "$embedded/bin/" || \
         fail_closed "Embedding the engine executables failed."
     /bin/cp "$ROUTER_CLI" "$embedded/bin/doppel" || \
@@ -668,12 +716,28 @@ build_instance() {
         fail_closed "The entitlements plist changed after filtering; refusing to sign."
 
     progress 60 "Signing"
-    # -i pins the code-signing identifier to this instance, so each instance has
-    # its own code identity: keychain ACLs and TCC grants no longer transfer
-    # from one instance to another.
-    /usr/bin/codesign --force --sign "$SIGN_IDENTITY" -i "$DOPPEL_BUNDLE_ID" --options runtime \
-        --entitlements "$entitlements" \
-        "$target/Contents/MacOS/$PRIMARY_EXECUTABLE.real" >/dev/null || fail_closed "Signing the preserved vendor executable failed."
+    if [[ -n "$WORK_TEAM" ]]; then
+        # macOS only applies a provisioning profile to the bundle executable.
+        # Keep the outer router and give the Work process its own app bundle.
+        local engine="$target/Contents/Helpers/Work.app"
+        local engine_entitlements="$entitlements_dir/work.plist"
+        /bin/mkdir -p "$engine/Contents/MacOS" &&
+            /bin/cp -cR "$target/Contents/Resources" "$target/Contents/Frameworks" "$engine/Contents/" &&
+            /bin/cp "$target/Contents/Info.plist" "$engine/Contents/" &&
+            /bin/cp "$WORK_PROFILE" "$engine/Contents/embedded.provisionprofile" &&
+            /bin/mv "$target/Contents/MacOS/$PRIMARY_EXECUTABLE.real" "$engine/Contents/MacOS/$PRIMARY_EXECUTABLE" &&
+            /usr/bin/plutil -remove CFBundleURLTypes "$engine/Contents/Info.plist" &&
+            /bin/cp "$entitlements" "$engine_entitlements" &&
+            add_work_entitlements "$engine_entitlements" || fail_closed "Preparing the Work app failed."
+        /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --options runtime \
+            --entitlements "$engine_entitlements" "$engine" >/dev/null || \
+            fail_closed "Signing the Work app failed."
+    else
+        /usr/bin/codesign --force --sign "$SIGN_IDENTITY" -i "$DOPPEL_BUNDLE_ID" --options runtime \
+            --entitlements "$entitlements" \
+            "$target/Contents/MacOS/$PRIMARY_EXECUTABLE.real" >/dev/null || \
+            fail_closed "Signing the preserved vendor executable failed."
+    fi
     /usr/bin/xattr -cr "$target" || fail_closed "Removing intermediate signing metadata failed."
     # The bundle signature covers the launcher, the process that runs Apple's
     # native permission requests for the menu. tccd's hardened-runtime
@@ -702,8 +766,11 @@ build_instance() {
 # byte-identical.
 restyle_instance() {
     local app="$1"
+    if [[ -n "$WORK_TEAM" || -e "$app/Contents/Resources/Doppel/work.provisionprofile" ]]; then
+        fail_closed "Work profiles need a rebuild to update the nested app and its signature."
+    fi
     [[ -d "$app" ]] || fail_closed "There is no bundle to restyle at $app"
-    [[ -x "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" ]] || \
+    [[ -x "$(clone_executable "$app")" ]] || \
         fail_closed "The bundle at $app is not a Doppel instance."
     require_engine_assets
 
@@ -763,7 +830,7 @@ restyle_instance() {
         fail_closed "Creating the private entitlements directory failed."
     /bin/chmod 700 "$entitlements_dir"
     entitlements="$entitlements_dir/entitlements.plist"
-    write_filtered_entitlements "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" "$entitlements" || \
+    write_filtered_entitlements "$(clone_executable "$app")" "$entitlements" || \
         fail_closed "Extracting the preserved entitlements failed."
     verify_filtered_entitlements "$entitlements" || \
         fail_closed "The entitlements plist changed after filtering; refusing to sign."
@@ -1050,7 +1117,7 @@ exec_clone_binary() {
     if [[ "$DOPPEL_APP_KIND" == claude ]]; then
         ( umask 077; mkdir -p "$DOPPEL_PROFILE_ROOT" "$AGENT_HOME" ) || fail_closed "Creating the Claude profile directories failed."
         export CLAUDE_CONFIG_DIR="$AGENT_HOME"
-        exec "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" --user-data-dir="$DOPPEL_PROFILE_ROOT" "$@"
+        exec "$(clone_executable "$app")" --user-data-dir="$DOPPEL_PROFILE_ROOT" "$@"
         fail_closed "The preserved Claude executable could not be started."
     fi
     mkdir -p "$DOPPEL_PROFILE_ROOT" "$AGENT_HOME"
@@ -1072,7 +1139,7 @@ exec_clone_binary() {
     export DOPPEL_PRIMARY_BUNDLE_ID="$PRIMARY_BUNDLE_ID"
     export DOPPEL_URL_HANDLER_HELPER="$URL_HANDLER_HELPER"
     log_message "Launching healthy instance $(source_version)"
-    exec "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real" --user-data-dir="$DOPPEL_PROFILE_ROOT" "$@"
+    exec "$(clone_executable "$app")" --user-data-dir="$DOPPEL_PROFILE_ROOT" "$@"
     fail_closed "The preserved vendor executable could not be started."
 }
 

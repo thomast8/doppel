@@ -344,6 +344,24 @@ by older Doppel versions; it does not change active apps or account data.
 installs the instance into `~/Applications`, and stores the instance definition in
 `~/Library/Application Support/Doppel/instances/`.
 
+### Use Work mode with a locally signed ChatGPT profile
+
+A regular Doppel clone lacks the Keychain permissions that the Local Work
+executor needs. To provision a clone for Work, register its exact bundle ID
+with your Apple Developer team and generate a macOS Developer ID provisioning
+profile using a certificate whose private key is in your Keychain. Use a
+distinct app ID for each clone.
+
+Pass `--bundle-id` and `--work-profile /path/to/profile.provisionprofile` to
+`doppel create`. For an existing clone, the profile must match its current
+`DOPPEL_BUNDLE_ID` in `instance-config.zsh`. Save the matching profile as
+`work.provisionprofile` beside that config in the Doppel instance assets, then
+run `doppel rebuild <name>`. Rebuilds and vendor updates reuse that file.
+
+Doppel signs with the profile’s certificate and grants the clone access to
+its own Keychain group. OpenAI’s signing identity and Keychain remain separate.
+Changing the signing identity can require signing in again.
+
 ### Running a profile on official ChatGPT (fallback)
 
 Doppel treats an account profile and the process that opens it as separate

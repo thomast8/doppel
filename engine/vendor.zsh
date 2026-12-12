@@ -25,6 +25,15 @@ case "${DOPPEL_APP_KIND:-chatgpt}" in
     *) print -u2 -r -- "Doppel: unsupported app kind"; exit 1 ;;
 esac
 
+clone_executable() {
+    local app="$1"
+    if [[ -f "$app/Contents/Resources/Doppel/work.provisionprofile" ]]; then
+        print -r -- "$app/Contents/Helpers/Work.app/Contents/MacOS/$PRIMARY_EXECUTABLE"
+    else
+        print -r -- "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real"
+    fi
+}
+
 # ChatGPT 26.1029 lets a process drive the in-app browser only when that
 # process, its parent and its grandparent are all signed by OpenAI, and it
 # descends from the app that owns the socket. The computer-use tool chain is

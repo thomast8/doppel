@@ -398,7 +398,8 @@ bundle_pids() {
 }
 
 bundle_app_is_running() {
-    [[ -n "$(bundle_pids "$1" "Contents/MacOS/")" ]]
+    [[ -n "$(bundle_pids "$1" "Contents/MacOS/")" ]] ||
+        [[ -n "$(bundle_pids "$1" "Contents/Helpers/Work.app/Contents/MacOS/")" ]]
 }
 
 # Only the two subtrees that actually strand processes: Electron's crashpad
@@ -408,16 +409,17 @@ bundle_app_is_running() {
 # app it is updating, along with the app-server and Computer Use node processes
 # that live elsewhere under Resources.
 reap_bundle_processes() {
-    local app="$1" signal pid command
+    local app="$1" signal pid command runtime_root
     local -a strays
     reapable_bundle_path "$app" || return 0
+    runtime_root="${$(clone_executable "$app"):h:h}"
     for signal in TERM KILL; do
         strays=()
         while read -r pid command; do
             [[ "$pid" == <1-> ]] || continue
-            [[ "$command" == "$app/Contents/Frameworks/"*"/Helpers/"* || \
-               "$command" == "$app/Contents/Resources/native/"* ]] || continue
-            [[ "$command" != "$app/Contents/Frameworks/Sparkle.framework/"* ]] || continue
+            [[ "$command" == "$runtime_root/Frameworks/"*"/Helpers/"* || \
+               "$command" == "$runtime_root/Resources/native/"* ]] || continue
+            [[ "$command" != "$runtime_root/Frameworks/Sparkle.framework/"* ]] || continue
             strays+=("$pid")
         done < <(/bin/ps -axo pid=,command= 2>/dev/null)
         (( ${#strays} > 0 )) || return 0
@@ -910,13 +912,14 @@ vendor_command_uses_profile() {
 # it every few minutes), and treating that as the app made a launch in that
 # window activate the probe instead of starting ChatGPT.real.
 clone_instance_is_running() {
-    local app candidates pid command
+    local app candidates pid command clone_path
     app="$(app_path_for "$1")"
+    clone_path="$(clone_executable "$app")"
     candidates="$(chatgpt_process_candidates)"
     for pid in ${(f)candidates}; do
         [[ "$pid" == <1-> ]] || continue
         command="$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)"
-        [[ "$command" == "$app/Contents/MacOS/$PRIMARY_EXECUTABLE.real"* ]] && return 0
+        [[ "$command" == "$clone_path" || "$command" == "$clone_path"\ * ]] && return 0
     done
     return 1
 }
@@ -1331,11 +1334,15 @@ launch_vendor_instance() {
 }
 
 cmd_create() {
-    local name="" bundle_id="" scheme="" profile_root="" codex_home="" tint="" icon_override="" install_to="$HOME/Applications"
+    local name="" bundle_id="" scheme="" profile_root="" codex_home="" tint="" icon_override="" work_profile="" install_to="$HOME/Applications"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --name) name="$2"; shift 2 ;;
             --bundle-id) bundle_id="$2"; shift 2 ;;
+            --work-profile)
+                [[ "$DOPPEL_APP_KIND" == chatgpt ]] || die "--work-profile is only for ChatGPT"
+                [[ -n "${2:-}" && -f "$2" && -r "$2" ]] || die "--work-profile requires a readable provisioning profile"
+                work_profile="$2"; shift 2 ;;
             --scheme) scheme="$2"; shift 2 ;;
             --profile-root) profile_root="$2"; shift 2 ;;
             --codex-home)
@@ -1419,6 +1426,9 @@ cmd_create() {
 
     local dir
     dir="$(assemble_instance "$slug" "$name" "$bundle_id" "$scheme" "$profile_root" "$codex_home" "$tint" "$icon_override")"
+    if [[ -n "$work_profile" ]]; then
+        /bin/cp "$work_profile" "$dir/work.provisionprofile"
+    fi
     print -r -- "$install_to" > "$dir/install-root"
     mkdir -p "$install_to"
     /bin/zsh "$dir/doppel-engine.zsh" install "$install_to/$name.app"
@@ -3136,13 +3146,14 @@ wait_for_instance() {
 }
 
 wait_for_managed_instance() {
-    local app="$1" waited=0
+    local app="$1" waited=0 clone_path
+    clone_path="$(clone_executable "$app")"
     # The small Doppel launcher immediately execs ChatGPT.real. Waiting for any
     # process under Contents/MacOS can catch that launcher in the hand-off gap
     # and report success just before the real app appears (or fails). Require
     # the preserved vendor executable instead.
     while (( waited < 30 )); do
-        /usr/bin/pgrep -f "${app}/Contents/MacOS/$PRIMARY_EXECUTABLE.real" >/dev/null 2>&1 && return 0
+        [[ -n "$(bundle_pids "$app" "${clone_path#"$app/"}")" ]] && return 0
         /bin/sleep 1
         waited=$(( waited + 1 ))
     done
@@ -3150,9 +3161,10 @@ wait_for_managed_instance() {
 }
 
 wait_for_locked_clone_adoption() {
-    local app="$1" waited=0 observed_launcher=0
+    local app="$1" waited=0 observed_launcher=0 clone_path
+    clone_path="$(clone_executable "$app")"
     while true; do
-        /usr/bin/pgrep -f "${app}/Contents/MacOS/$PRIMARY_EXECUTABLE.real" >/dev/null 2>&1 && return 0
+        [[ -n "$(bundle_pids "$app" "${clone_path#"$app/"}")" ]] && return 0
         # Match only the launcher started with this launch's marker, not every
         # process of the bundle: a lingering permission probe would otherwise
         # keep this loop (and the global engine lock) alive until it exits.
@@ -3163,7 +3175,9 @@ wait_for_locked_clone_adoption() {
             # The authorized launcher ended without adopting the profile. The
             # lock may now be released because no rebuilding/launch process is
             # still capable of starting ChatGPT.real behind the coordinator.
-            return 1
+            # It may have exec'd between the two process lookups above.
+            [[ -n "$(bundle_pids "$app" "${clone_path#"$app/"}")" ]]
+            return $?
         elif (( waited >= 10 )); then
             return 1
         fi
@@ -3173,13 +3187,14 @@ wait_for_locked_clone_adoption() {
 }
 
 wait_for_in_place_clone_adoption() {
-    local app="$1" pid="$2" started="$3" receipt="$4" executable
+    local app="$1" pid="$2" started="$3" receipt="$4" executable clone_path
+    clone_path="$(clone_executable "${app:A}")"
     # An authorization already consumed cannot be revoked by a timeout.
     while true; do
         [[ "$(process_start_fingerprint "$pid" 2>/dev/null || true)" == "$started" ]] || return 1
         executable="$(/usr/sbin/lsof -p "$pid" -a -d txt -Fn 2>/dev/null | \
             /usr/bin/awk '/^n\// { print substr($0, 2); exit }')"
-        if [[ "${executable:A}" == "${app:A}/Contents/MacOS/$PRIMARY_EXECUTABLE.real" && ! -e "$receipt" ]]; then
+        if [[ "${executable:A}" == "$clone_path" && ! -e "$receipt" ]]; then
             return 0
         fi
         /bin/sleep 0.1
