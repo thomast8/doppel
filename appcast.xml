@@ -6,6 +6,21 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.10</title>
+            <pubDate>Sat, 12 Dec 2026 11:02:13 +0100</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>55</sparkle:version>
+            <sparkle:shortVersionString>2.3.10</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.10
+
+ChatGPT profiles can now use a Mac provisioning profile to start the local Work executor. A provisioned profile keeps its own Keychain access and can use Work while another profile runs in the official ChatGPT app.
+
+This is an opt-in setup for users with an Apple Developer ID certificate. See the Work mode instructions in the Doppel README.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.10/Doppel-2.3.10-macOS.zip" length="8794482" type="application/octet-stream" sparkle:edSignature="+lEdUFuelep1OWFXljWf+0BWBVL3iCXlHeyEk88PfyYuoCOIwrDN84rgD/q0SQ4UmoyX9b0SocX+QSW/qdB0Dg=="/>
+        </item>
+        <item>
             <title>2.3.9</title>
             <pubDate>Sun, 06 Dec 2026 19:29:54 +0000</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -32,19 +47,6 @@ If you need to sign in again, open that profile on its own so Claude sends the s
 When Claude asks you to confirm that it can quit, Doppel waits for your answer before switching to Official Claude. Choose Cancel Switch in Doppel if you want to stop the switch.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.8/Doppel-2.3.8-macOS.zip" length="8790282" type="application/octet-stream" sparkle:edSignature="YYEWFy5u1GjfFtGqRj2ILWvXUdWrnxSlK2vqvslSv+1UILvJjENO0NdSoHdr6P/m0BnxSTW2b0crlvQCfiCxDw=="/>
-        </item>
-        <item>
-            <title>2.3.7</title>
-            <pubDate>Fri, 04 Dec 2026 14:19:35 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>52</sparkle:version>
-            <sparkle:shortVersionString>2.3.7</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.7
-
-Choosing Official Claude for an instance now works straight after a Doppel or Claude update. When the instance has to be rebuilt first, Doppel offers Rebuild and Switch, which quits the instance, rebuilds it, and opens the same profile in the official Claude app. If switching fails, the reason now appears under Engine in the instance's settings.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.7/Doppel-2.3.7-macOS.zip" length="8779615" type="application/octet-stream" sparkle:edSignature="sCsnDGT6rZkTtvph6ujkm5mZofx1NoGFvCXPVERoDJ9S4JpnKJYQP44Ol5foPcj79rNe2o2RnapS4870ASx/CA=="/>
         </item>
     </channel>
 </rss>
