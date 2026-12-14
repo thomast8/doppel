@@ -294,6 +294,25 @@ struct MenuContent: View {
             }
             Spacer(minLength: 4)
             rowAction(instance, activity: activity)
+            if instance.installed {
+                Menu {
+                    Button("Add to Dock") { store.addToDock(instance) }
+                        .disabled(store.engineOperationBusy)
+                    if instance.appKind == .claude && instance.usesBuiltInBrowser {
+                        Button("Open Claude Link…") {
+                            PanelWindow.close()
+                            store.openClaudeLink(instance)
+                        }
+                        .disabled(!store.isRunning(instance) || store.engineOperationBusy)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
+                }
+                .menuIndicator(.hidden)
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("\(instance.name) actions")
+                .help("More actions")
+            }
             Button {
                 open("instance", value: instance.id)
             } label: {
