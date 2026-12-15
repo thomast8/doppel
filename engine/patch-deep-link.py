@@ -214,6 +214,24 @@ INLINE_OPEN_URL_HANDLER = re.compile(
 )
 
 
+# Build 41890 split parsing from queueing: every link, from any source, goes
+# through one small function that takes the URL and where it came from, and the
+# ``open-url`` listener and the startup drain both call it with "os". Only that
+# function is matched. The lookahead requires the listener to call it, so an
+# unrelated function with the same shape is never patched.
+SOURCED_OPEN_URL_HANDLER = re.compile(
+    rb"(?P<prefix>function (?P<handler>[A-Za-z_$][A-Za-z0-9_$]*)\("
+    rb"(?P<url>[A-Za-z_$][A-Za-z0-9_$]*),(?P<source>[A-Za-z_$][A-Za-z0-9_$]*),"
+    rb"(?P<host>[A-Za-z_$][A-Za-z0-9_$]*)\)\{let (?P<entry>[A-Za-z_$][A-Za-z0-9_$]*)="
+    rb"[A-Za-z_$][A-Za-z0-9_$]*\((?P=url),(?P=source),(?P=host)\);)"
+    rb"(?P<suffix>return null!=(?P=entry)&&[A-Za-z_$][A-Za-z0-9_$]*\(\[(?P=entry)\]\)\})"
+    rb"(?=.{0,8000}?\.on\([`\"']open-url[`\"'],\("
+    rb"(?P<event>[A-Za-z_$][A-Za-z0-9_$]*),(?P<listener_url>[A-Za-z_$][A-Za-z0-9_$]*)\)=>\{"
+    rb"(?P=handler)\((?P=listener_url),[`\"']os[`\"']\)&&(?P=event)\.preventDefault\(\)\}\))",
+    re.DOTALL,
+)
+
+
 class PatchError(RuntimeError):
     pass
 
@@ -512,6 +530,25 @@ def patched_inline_open_url_handler(match: re.Match[bytes]) -> bytes:
     )
 
 
+def patched_sourced_open_url_handler(match: re.Match[bytes]) -> bytes:
+    # Links opened inside the app never took codex:// from the primary, so only
+    # the ones macOS delivered hand it back.
+    return (
+        match.group("prefix")
+        + b"if(`os`==="
+        + match.group("source")
+        + b"&&"
+        + match.group("entry")
+        + b"?.route?.kind===`connectorOAuthCallback`&&process.env."
+        + RESTORE_PATCH_MARKER
+        + b"&&process.env.DOPPEL_PRIMARY_APP&&process.env.DOPPEL_PRIMARY_BUNDLE_ID)try{"
+        + b'require("node:child_process").spawn(process.env.'
+        + RESTORE_PATCH_MARKER
+        + b",[`set`,`codex`,process.env.DOPPEL_PRIMARY_APP,process.env.DOPPEL_PRIMARY_BUNDLE_ID],{detached:!0,stdio:`ignore`}).unref()}catch{};"
+        + match.group("suffix")
+    )
+
+
 def locate_restore_member(archive: Archive) -> tuple[Member, bytes, bool]:
     patched: list[tuple[Member, bytes]] = []
     unpatched: list[tuple[Member, bytes, str, re.Match[bytes]]] = []
@@ -536,6 +573,8 @@ def locate_restore_member(archive: Archive) -> tuple[Member, bytes, bool]:
             ("drained", match) for match in DRAINED_OPEN_URL_HANDLER.finditer(data)
         ] + [
             ("inline", match) for match in INLINE_OPEN_URL_HANDLER.finditer(data)
+        ] + [
+            ("sourced", match) for match in SOURCED_OPEN_URL_HANDLER.finditer(data)
         ]
         if not handler_matches:
             continue
@@ -557,6 +596,8 @@ def locate_restore_member(archive: Archive) -> tuple[Member, bytes, bool]:
             replacement = patched_queued_open_url_handler(match)
         elif handler_kind == "inline":
             replacement = patched_inline_open_url_handler(match)
+        elif handler_kind == "sourced":
+            replacement = patched_sourced_open_url_handler(match)
         else:
             replacement = patched_drained_open_url_handler(match)
         return member, data[: match.start()] + replacement + data[match.end() :], False
