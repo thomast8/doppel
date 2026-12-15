@@ -23,16 +23,12 @@ extension Instance {
     }
 }
 
-/// The window-style menu bar extra stays open when another window comes
-/// forward, which leaves it covering the window it just opened. There is no
-/// public dismiss on macOS 14, so the panel's own window is closed directly.
+/// The menu bar panel would otherwise stay up over the window an action in it
+/// just opened, so actions close it first.
 @MainActor
 enum PanelWindow {
     static func close() {
-        for window in NSApp.windows
-        where String(describing: type(of: window)).contains("MenuBarExtra") && window.isVisible {
-            window.close()
-        }
+        StatusItemController.shared?.closePanel()
     }
 
     static func bringForward(_ open: () -> Void) {

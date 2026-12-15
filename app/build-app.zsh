@@ -1,6 +1,7 @@
 #!/bin/zsh
-# Builds Doppel.app and installs it into ~/Applications. LSUIElement keeps it
-# out of the Dock and the Cmd-Tab switcher: it lives in the menu bar only.
+# Builds Doppel.app and installs it into /Applications, which needs an admin
+# account; pass another install root without one. LSUIElement keeps it out of
+# the Dock and the Cmd-Tab switcher: it lives in the menu bar only.
 #
 # The bundle is self-contained. The CLI, the engine and the compiled
 # helpers ship inside Contents/Resources/doppel, so a copy of the app needs
@@ -14,7 +15,9 @@ setopt PIPE_FAIL
 
 readonly APP_SRC="${0:A:h}"
 readonly REPO_ROOT="${APP_SRC:h}"
-readonly INSTALL_ROOT="${1:-$HOME/Applications}"
+# Not ~/Applications: on macOS 27 a menu bar manager that hides Doppel's icon
+# cannot show it again when the app runs from there.
+readonly INSTALL_ROOT="${1:-/Applications}"
 readonly APP="$INSTALL_ROOT/Doppel.app"
 # DOPPEL_UNIVERSAL=1 builds arm64 + x86_64 (used for release artifacts).
 readonly UNIVERSAL="${DOPPEL_UNIVERSAL:-0}"

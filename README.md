@@ -530,11 +530,19 @@ Command Line Tools.
 ### Menu-bar app
 
 ```sh
-app/build-app.zsh          # builds and installs ~/Applications/Doppel.app
+app/build-app.zsh          # builds and installs /Applications/Doppel.app
 app/build-app.zsh /tmp/out # or somewhere else, to leave your installed copy alone
-open -a ~/Applications/Doppel.app
+open -a /Applications/Doppel.app
 app/test.zsh               # unit tests for the menu app's parsing
 ```
+
+Installing into `/Applications` needs an admin account. Without one, pass
+another folder such as `~/Applications`, though on macOS 27 a menu bar manager
+may then be unable to show Doppel's icon again after hiding it.
+
+If you are moving from a copy in `~/Applications`, quit it, open the new copy,
+and turn **Start Doppel at login** off and on in Doppel's settings. Until then
+the login item still starts the old copy.
 
 Local builds are signed ad hoc. Set `DOPPEL_SIGN_ID` to a **Developer ID
 Application** identity and `DOPPEL_SPARKLE_PUBLIC_KEY` to the release EdDSA

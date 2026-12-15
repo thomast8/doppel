@@ -3,7 +3,7 @@ import Sparkle
 
 @main
 struct DoppelApp: App {
-    @StateObject private var store = InstanceStore()
+    @StateObject private var store: InstanceStore
     private let updaterController: DoppelUpdater
     private let doppelUpdatesEnabled: Bool
 
@@ -63,6 +63,16 @@ struct DoppelApp: App {
             exit(0)
         }
 
+        // Created here rather than lazily by SwiftUI because the menu bar icon,
+        // which is AppKit's, needs the same store the windows use.
+        let store = InstanceStore()
+        _store = StateObject(wrappedValue: store)
+        DispatchQueue.main.async { [updaterController, doppelUpdatesEnabled] in
+            StatusItemController.install(
+                store: store, updaterController: updaterController,
+                doppelUpdatesEnabled: doppelUpdatesEnabled)
+        }
+
         if let index = arguments.firstIndex(of: "--remote-access-qa"), index + 1 < arguments.count {
             let profileID = arguments[index + 1]
             UIRenderer.scheduleRemoteAccessQA(profileID: profileID)
@@ -93,15 +103,11 @@ struct DoppelApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuContent(
-                store: store,
-                updaterController: updaterController,
-                doppelUpdatesEnabled: doppelUpdatesEnabled)
-        } label: {
-            MenuBarLabel(store: store)
-        }
-        .menuBarExtraStyle(.window)
+        // SwiftUI opens the app's first scene at launch if it is a window, so a
+        // menu bar extra that is never inserted goes first. The real icon is
+        // StatusItemController's.
+        MenuBarExtra("Doppel", isInserted: .constant(false)) { EmptyView() }
+
         Window("New Doppel Instance", id: "create-instance") {
             CreateInstanceView(store: store)
         }
@@ -145,51 +151,17 @@ struct DoppelApp: App {
     }
 }
 
-/// The menu bar icon. It is also the earliest reliably-rendered view, which is
-/// what --show-create hangs off: the window can be opened at launch without
-/// driving the menu by hand.
-struct MenuBarLabel: View {
-    @ObservedObject var store: InstanceStore
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        // MenuBarExtra reliably promotes a direct Image into the status item.
-        // Wrapping a custom Shape in a Group produced an empty slot on macOS.
-        Image(nsImage: store.permissionIssues.isEmpty
-              ? DoppelMenuBarMark.image
-              : DoppelMenuBarMark.warningImage)
-            .renderingMode(.template)
-            .accessibilityLabel(store.permissionIssues.isEmpty
-                                ? "Doppel"
-                                : "Doppel: managed app permissions need attention")
-            .onAppear {
-                guard ProcessInfo.processInfo.arguments.contains("--show-create") else { return }
-                openWindow(id: "create-instance")
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .onChange(of: store.listLoaded) { _, loaded in
-                let defaults = UserDefaults.standard
-                guard SetupProgress.shouldAutoOpen(
-                    listLoaded: loaded, instanceCount: store.instances.count,
-                    alreadyShown: defaults.bool(forKey: SetupProgress.shownDefaultsKey)) else { return }
-                defaults.set(true, forKey: SetupProgress.shownDefaultsKey)
-                openWindow(id: "onboarding")
-                NSApp.activate(ignoringOtherApps: true)
-            }
-    }
-}
-
 /// The app icon's mark at menu-bar scale: three instance tiles fanned out,
 /// the front one carrying a speech bubble. It is one colour so macOS can tint
 /// it for the menu bar, and the side tiles are half strength so the fan still
 /// reads at 18 pt. When something needs attention the same mark gains a dot
 /// rather than turning into a different symbol.
-private enum DoppelMenuBarMark {
+enum DoppelMenuBarMark {
     static let image = mark(warning: false)
     static let warningImage = mark(warning: true)
 
     /// NSImage's drawing handler is resolution-independent, so this stays sharp
-    /// on Retina displays while presenting MenuBarExtra with the direct image it
+    /// on Retina displays while handing the status item the direct image it
     /// expects. `isTemplate` lets macOS supply the correct light/dark tint.
     private static func mark(warning: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
