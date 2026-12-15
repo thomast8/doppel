@@ -103,6 +103,11 @@ struct DoppelApp: App {
     }
 
     var body: some Scene {
+        // SwiftUI opens the app's first scene at launch if it is a window, so a
+        // menu bar extra that is never inserted goes first. The real icon is
+        // StatusItemController's.
+        MenuBarExtra("Doppel", isInserted: .constant(false)) { EmptyView() }
+
         Window("New Doppel Instance", id: "create-instance") {
             CreateInstanceView(store: store)
         }
