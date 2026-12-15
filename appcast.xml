@@ -6,6 +6,23 @@
         <description>Signed Doppel releases</description>
         <language>en</language>
         <item>
+            <title>2.3.11</title>
+            <pubDate>Tue, 15 Dec 2026 17:36:41 +0100</pubDate>
+            <link>https://github.com/thomast8/doppel</link>
+            <sparkle:version>56</sparkle:version>
+            <sparkle:shortVersionString>2.3.11</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.11
+
+Doppel can update ChatGPT to version 26.1212 again. The previous release refused that update and said it was not compatible.
+
+Clicking a hidden Doppel icon in a menu bar manager such as Thaw now opens Doppel's panel.
+
+On macOS 27, Doppel's icon may still not appear when a menu bar manager reveals it if Doppel is in the Applications folder inside your home folder. To fix that, quit Doppel, move it to the main Applications folder and open it from there. Then turn Start Doppel at login off and on in Settings so your Mac starts the moved copy.
+]]></description>
+            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.11/Doppel-2.3.11-macOS.zip" length="8814589" type="application/octet-stream" sparkle:edSignature="UM82ofWDD+nANDX2+ltR0GdGFmYjnSvs+ihsAmf21+WIqCu0xL1iZvJdUSb8XYsNTcPcYuTbjvBIsah1FcV4Dw=="/>
+        </item>
+        <item>
             <title>2.3.10</title>
             <pubDate>Sat, 12 Dec 2026 11:02:13 +0100</pubDate>
             <link>https://github.com/thomast8/doppel</link>
@@ -34,19 +51,6 @@ You can now run several Claude profiles in Official Claude at the same time. Cho
 If you need to sign in again, open that profile on its own so Claude sends the sign-in link to the right window.
 ]]></description>
             <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.9/Doppel-2.3.9-macOS.zip" length="8793341" type="application/octet-stream" sparkle:edSignature="wNP4M0t1UaDXdqATy0eUp2l/StyDcrQsTJRNcYmFic6mnl6od1QALKQpi7YBwHdLQ1NN6RMzvLve0awkfFXqCQ=="/>
-        </item>
-        <item>
-            <title>2.3.8</title>
-            <pubDate>Fri, 04 Dec 2026 15:19:24 +0000</pubDate>
-            <link>https://github.com/thomast8/doppel</link>
-            <sparkle:version>53</sparkle:version>
-            <sparkle:shortVersionString>2.3.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Doppel 2.3.8
-
-When Claude asks you to confirm that it can quit, Doppel waits for your answer before switching to Official Claude. Choose Cancel Switch in Doppel if you want to stop the switch.
-]]></description>
-            <enclosure url="https://github.com/thomast8/doppel/releases/download/v2.3.8/Doppel-2.3.8-macOS.zip" length="8790282" type="application/octet-stream" sparkle:edSignature="YYEWFy5u1GjfFtGqRj2ILWvXUdWrnxSlK2vqvslSv+1UILvJjENO0NdSoHdr6P/m0BnxSTW2b0crlvQCfiCxDw=="/>
         </item>
     </channel>
 </rss>
