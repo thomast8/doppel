@@ -11,7 +11,7 @@
 set -eu
 
 default_app="/Applications/Doppel.app"
-[[ -d "$default_app" ]] || default_app="$HOME/Applications/Doppel.app"
+[[ -x "$default_app/Contents/MacOS/Doppel" ]] || default_app="$HOME/Applications/Doppel.app"
 readonly DOPPEL_APP="${DOPPEL_APP:-$default_app}"
 readonly LOG_FILE="$HOME/Library/Logs/Doppel/primary-updater.log"
 

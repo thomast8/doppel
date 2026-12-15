@@ -1,6 +1,7 @@
 #!/bin/zsh
-# Builds Doppel.app and installs it into ~/Applications. LSUIElement keeps it
-# out of the Dock and the Cmd-Tab switcher: it lives in the menu bar only.
+# Builds Doppel.app and installs it into /Applications, which needs an admin
+# account; pass another install root without one. LSUIElement keeps it out of
+# the Dock and the Cmd-Tab switcher: it lives in the menu bar only.
 #
 # The bundle is self-contained. The CLI, the engine and the compiled
 # helpers ship inside Contents/Resources/doppel, so a copy of the app needs
