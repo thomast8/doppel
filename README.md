@@ -530,9 +530,9 @@ Command Line Tools.
 ### Menu-bar app
 
 ```sh
-app/build-app.zsh          # builds and installs ~/Applications/Doppel.app
+app/build-app.zsh          # builds and installs /Applications/Doppel.app
 app/build-app.zsh /tmp/out # or somewhere else, to leave your installed copy alone
-open -a ~/Applications/Doppel.app
+open -a /Applications/Doppel.app
 app/test.zsh               # unit tests for the menu app's parsing
 ```
 

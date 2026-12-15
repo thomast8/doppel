@@ -14,7 +14,9 @@ setopt PIPE_FAIL
 
 readonly APP_SRC="${0:A:h}"
 readonly REPO_ROOT="${APP_SRC:h}"
-readonly INSTALL_ROOT="${1:-$HOME/Applications}"
+# Not ~/Applications: on macOS 27 a menu bar manager that hides Doppel's icon
+# cannot show it again when the app runs from there.
+readonly INSTALL_ROOT="${1:-/Applications}"
 readonly APP="$INSTALL_ROOT/Doppel.app"
 # DOPPEL_UNIVERSAL=1 builds arm64 + x86_64 (used for release artifacts).
 readonly UNIVERSAL="${DOPPEL_UNIVERSAL:-0}"

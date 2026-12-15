@@ -10,7 +10,9 @@
 
 set -eu
 
-readonly DOPPEL_APP="${DOPPEL_APP:-$HOME/Applications/Doppel.app}"
+default_app="/Applications/Doppel.app"
+[[ -d "$default_app" ]] || default_app="$HOME/Applications/Doppel.app"
+readonly DOPPEL_APP="${DOPPEL_APP:-$default_app}"
 readonly LOG_FILE="$HOME/Library/Logs/Doppel/primary-updater.log"
 
 mkdir -p "${LOG_FILE:h}"

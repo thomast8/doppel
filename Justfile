@@ -64,11 +64,11 @@ qa-icons:
 # leaves the feed URL out and disables update checks entirely. Installing one
 # over a release copy therefore leaves it stuck on the script's default version,
 # unable to update itself; `just install` is for when that overwrite is the point.
-# Builds into app/.build/app, leaving ~/Applications/Doppel.app alone.
+# Builds into app/.build/app, leaving /Applications/Doppel.app alone.
 build:
     ./app/build-app.zsh "{{justfile_directory()}}/app/.build/app"
 
-# Installs a local build over ~/Applications/Doppel.app, updates disabled.
+# Installs a local build over /Applications/Doppel.app, updates disabled.
 install:
     ./app/build-app.zsh
 
