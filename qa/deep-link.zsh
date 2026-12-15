@@ -210,6 +210,9 @@ protocol = {
 inline = {
     "61615": b'if(r){I(r),"wakeQueuedThread"!==r.kind&&g?.(G(r,t)),n?.preventDefault();return}let i=W(t);i&&(C(i),n?.preventDefault())};for(let e of(t.on("open-url",(e,t)=>{r(t,e)}),(0,m._t)(t,e=>(r(e),!0)),(0,h.Z1)()))r(e)}',
 }
+sourced = {
+    "41890": b'function x(e,t,r){let n=K(e,t,r);return null!=n&&N([n])}function M(e){return e}let D=M(h);return{startHandlingNativeUrls:function(){if(r)for(let{url:e,website:r}of(t.on("open-url",(e,t)=>{x(t,"os")&&e.preventDefault()}),g._(t,e=>x(e.href,"website")),m.Z()))x(e,r?"website":"os")}}',
+}
 micro_starts = {
     "51333": b"start(){if(this.lifecycleState!==`started`){this.lifecycleState=`started`",
     "61615": b'start(){if("started"!==this.lifecycleState){this.lifecycleState="started",this.resolvePendingDeviceRpcs?.()',
@@ -267,6 +270,13 @@ for build, sample in drained.items():
 for build, sample in inline.items():
     if len(patcher.INLINE_OPEN_URL_HANDLER.findall(requoted(sample))) != 1:
         missed.append(f"requoted open-url {build}")
+for build, sample in sourced.items():
+    for label, shape in (("", sample), ("requoted ", requoted(sample)), ("backtick ", sample.replace(b'"', b"`"))):
+        if len(patcher.SOURCED_OPEN_URL_HANDLER.findall(shape)) != 1:
+            missed.append(f"{label}open-url {build}")
+    # A function that is not the one open-url calls must not be patched.
+    if patcher.SOURCED_OPEN_URL_HANDLER.search(sample.replace(b'x(t,"os")', b'y(t,"os")')):
+        missed.append(f"open-url overmatch {build}")
 for build, sample in micro_starts.items():
     if len(patcher.MICRO_START.findall(requoted(sample))) != 1:
         missed.append(f"requoted micro start {build}")
